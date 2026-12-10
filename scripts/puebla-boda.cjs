@@ -59,23 +59,20 @@ const FAQ = [
 
 const ESTILOS = `<style>.boda-pq{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin:6px 0 18px}
 .boda-pq a{display:flex;flex-direction:column;gap:6px;padding:16px;border:1px solid #f0d6e6;border-radius:14px;background:#fff;text-decoration:none;color:#2e1065}.boda-pq a span{font-size:.92rem;color:#5b4b6b}
-.boda-lista{margin-block:34px}.boda-lista h3{margin:18px 0 8px;color:#a10060}.boda-chips{display:flex;flex-wrap:wrap;gap:10px;list-style:none;padding:0;margin:0}
-.boda-chips a{display:inline-block;padding:8px 14px;border-radius:999px;background:#fdf0f7;color:#a10060;text-decoration:none;font-weight:600}</style>`;
+.boda-lista{margin-block:20px}.boda-mas{border:1px solid #f0d6e6;border-radius:14px;padding:12px 16px;background:#fff}.boda-mas summary{cursor:pointer;font-weight:600;color:#a10060}.boda-mas[open] summary{margin-bottom:6px}.boda-lista h3{margin:18px 0 8px;color:#a10060}.boda-chips{display:flex;flex-wrap:wrap;gap:10px;list-style:none;padding:0;margin:0}
+.boda-chips a{display:inline-block;padding:5px 11px;border-radius:999px;background:#fdf0f7;color:#a10060;text-decoration:none;font-weight:500;font-size:.88rem}</style>`;
 
 function seccionPaquetes() {
   return `<section class="cms-promotions wrap" id="promociones" aria-labelledby="promotions-title"><div class="store-section-title"><h2 id="promotions-title">Paquetes de batucada para boda</h2><a href="/?vista=promos">Ver promociones y cupones →</a></div>
-<p>Tres paquetes listos para encender la pista el día de tu boda. Abajo ves el precio actual y todo lo que incluye cada uno.</p>
-<div class="boda-pq">${PAQUETES.map(([u, n, d]) => `<a href="${esc(u)}"><strong>${esc(n)}</strong><span>${esc(d)}</span></a>`).join('')}</div>
 <div id="cms-promo-pricing" class="promo-pricing-grid" data-packages="${esc(JSON.stringify([{ id: 83589, tier: 'Jr' }, { id: 83552, tier: 'Estándar' }, { id: 83591, tier: 'VIP' }]))}" aria-live="polite"></div></section>`;
 }
 
 function seccionNovios() {
   const chips = arr => `<ul class="boda-chips">${arr.map(([u, n]) => `<li><a href="${esc(u)}">${esc(n)}</a></li>`).join('')}</ul>`;
-  return `<section class="wrap boda-lista" aria-labelledby="boda-novios"><h2 id="boda-novios">Accesorios para novios, recuerdos y decoración</h2>
-<p>Lo que más piden las parejas de Puebla para la pista, los recuerdos de los invitados y la decoración de la mesa de los novios.</p>
+  return `<section class="wrap boda-lista" aria-label="Más accesorios para boda"><details class="boda-mas"><summary>Ver más accesorios para boda: novios, recuerdos y decoración</summary>
 <h3>Para la novia y el novio</h3>${chips(NOVIOS)}
 <h3>Recuerdos para tus invitados</h3>${chips(RECUERDOS)}
-<h3>Globos y decoración de boda</h3>${chips(DECORACION)}</section>`;
+<h3>Globos y decoración de boda</h3>${chips(DECORACION)}</details></section>`;
 }
 
 function schema(url) {
