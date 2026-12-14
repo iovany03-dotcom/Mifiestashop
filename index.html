@@ -8647,7 +8647,7 @@ function wholesaleNoteHTML(p, compact){
 // volver a él si la cantidad baja otra vez del umbral de mayoreo.
 function applyWholesalePricing(item) {
   if (!Number.isFinite(item.basePrice)) item.basePrice = item.price;
-  // Punto de venta: sin mayoreo, siempre precio de menudeo (item.sinMayoreo lo pone addToCart del POS).
+  // Punto de venta: casilla "Sin mayoreo" de la línea (posSinMayoreo) -> precio de menudeo aunque lleve las piezas.
   if (item.sinMayoreo) { item.price = item.basePrice; return; }
   const threshold = item.priceMayoreoDesdeUnidades;
   const wholesalePrice = item.priceMayoreo;
@@ -8689,6 +8689,18 @@ async function posAsegurarRegalos() {
 
 // Regalo por reseña (POS): item.regaloQty = piezas de esta línea que se dan de regalo ($0). Solo
 // productos marcados "Como regalo" en el editor (product.regaloResena). Se descuentan del inventario igual.
+// Casilla "Sin mayoreo" por producto en el POS (p. ej. cuando el cliente quiere un solo color).
+function posTieneMayoreo(i) {
+  const base = Number.isFinite(i.basePrice) ? i.basePrice : i.price;
+  return i.priceMayoreoDesdeUnidades > 1 && Number(i.priceMayoreo) > 0 && Number(i.priceMayoreo) < base;
+}
+function posSinMayoreo(id, marcado) {
+  const item = cart.find(i => i.id == id);
+  if (!item) return;
+  item.sinMayoreo = !!marcado;
+  applyWholesalePricing(item);
+  updateCartUI();
+}
 function cartPagadas(i) { return i.qty - Math.min(i.qty, Math.max(0, Number(i.regaloQty) || 0)); }
 function cartLineTotal(i) { return i.price * cartPagadas(i); }
 function cartSubtotal() { return cart.reduce((s, i) => s + cartLineTotal(i), 0); }
@@ -8705,7 +8717,6 @@ function cartRegaloQty(id, delta) {
 async function addToCart(product) {
   // Si todavía no se sabe qué productos son de regalo, se espera la lista (es chica) antes de decidir.
   if (!regaloIds && !adminCatalogProducts.length) await Promise.race([cargarRegaloIds(), new Promise(r => setTimeout(r, 4000))]);
-  product = { ...product, sinMayoreo: true };   // en el POS no se aplica mayoreo
   if (!esRegaloResena(product.id)) return addToCartCore(product);
   document.getElementById('posRegaloElegir')?.remove();
   const ov = document.createElement('div');
@@ -8808,6 +8819,7 @@ function updateCartUI() {
       <div class="ci-info">
         <div class="ci-name">${item.name}</div>
         <div class="ci-price">${fmtMoney(item.price)} c/u</div>
+        ${posTieneMayoreo(item) ? `<label style="display:inline-flex; align-items:center; gap:4px; font-size:11.5px; margin-top:3px; cursor:pointer; ${item.sinMayoreo ? 'color:#b45309; font-weight:700;' : 'color:var(--text-muted);'}"><input type="checkbox" ${item.sinMayoreo ? 'checked' : ''} onchange="posSinMayoreo(${item.id}, this.checked)"> Sin mayoreo <span style="font-weight:400;">(mayoreo ${fmtMoney(item.priceMayoreo)} desde ${item.priceMayoreoDesdeUnidades} pzas)</span></label>` : ''}
         ${regaloHtml}
       </div>
       <div class="ci-qty">
