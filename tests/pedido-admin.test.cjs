@@ -119,3 +119,48 @@ test('pedido-admin: la guía de rastreo o el baucher de Uber/Lala también basta
   r = await call({ p_admin_password: 'buena', accion: 'estado', origen: 'online', folio: 'MAN-1', estado: 'Entregado' });
   assert.equal(r.code, 200);
 });
+
+// Editar productos de un pedido: quitar, agregar y cambiar cantidades; recalcula total y ajusta stock.
+function conCatalogo(st) {
+  const base = global.fetch;
+  global.fetch = async (url, opts = {}) => {
+    if (String(url).includes('catalogo_productos')) return ok([{ id: 30, name: 'Globo', sku: 'G-30', price: 25 }]);
+    return base(url, opts);
+  };
+  return st;
+}
+test('pedido-admin: editar productos recalcula el total y ajusta el stock descontado', async () => {
+  const st = conCatalogo(fakeSupabase({
+    pedido: { folio: 'MAN-1', status: 'Pago aceptado', source: 'manual', subtotal: 200, discount_amount: null, iva: 0, shipping_cost: 50, total: 282,
+      items: [{ id: 10, name: 'Antifaz', sku: 'A', price: 20, qty: 5 }, { id: 11, name: 'Lente', sku: 'L', price: 50, qty: 2 }] },
+    ledger: [{ id_product: 10, almacen: 'puebla', qty: -5, folio: 'MAN-1' }, { id_product: 11, almacen: 'puebla', qty: -2, folio: 'MAN-1' }]
+  }));
+  // total 282 = 200 × 1.16 + 50 → pedido manual con IVA en el total
+  const r = await call({ p_admin_password: 'buena', accion: 'productos', origen: 'online', folio: 'MAN-1',
+    lineas: [{ linea: 0, qty: 3 }, { id: 30, qty: 4 }] });
+  assert.equal(r.code, 200, JSON.stringify(r.data));
+  assert.equal(st.pedido.subtotal, 160);                      // 3×20 + 4×25 (quitó el lente)
+  assert.equal(st.pedido.total, 235.6);                       // 160 × 1.16 + 50
+  assert.deepEqual(st.pedido.items.map(i => [i.id, i.qty, i.price]), [[10, 3, 20], [30, 4, 25]]);
+  const aj = st.ledger.filter(m => m.motivo === 'edicion_pedido').map(m => [m.id_product, m.almacen, m.qty]).sort();
+  assert.deepEqual(aj, [[10, 'puebla', 2], [11, 'puebla', 2], [30, 'puebla', -4]]);
+  assert.equal(r.data.piezasAjustadas, 8);
+});
+test('pedido-admin: no se editan productos de pedidos enviados ni sin productos', async () => {
+  conCatalogo(fakeSupabase({ pedido: { folio: 'MAN-1', status: 'Enviado', items: [{ id: 10, name: 'A', price: 20, qty: 1 }], subtotal: 20, total: 20 } }));
+  let r = await call({ p_admin_password: 'buena', accion: 'productos', origen: 'online', folio: 'MAN-1', lineas: [{ linea: 0, qty: 2 }] });
+  assert.equal(r.code, 409);
+  conCatalogo(fakeSupabase({ pedido: { folio: 'MAN-1', status: 'Pendiente', items: [{ id: 10, name: 'A', price: 20, qty: 1 }], subtotal: 20, total: 20 } }));
+  r = await call({ p_admin_password: 'buena', accion: 'productos', origen: 'online', folio: 'MAN-1', lineas: [] });
+  assert.equal(r.code, 400);
+  r = await call({ p_admin_password: 'buena', accion: 'productos', origen: 'pos', folio: 'MAN-1', lineas: [{ linea: 0, qty: 1 }] });
+  assert.equal(r.code, 400);
+});
+test('pedido-admin: pedido con "Requiero factura" recalcula el IVA y sin stock descontado no mueve inventario', async () => {
+  const st = conCatalogo(fakeSupabase({ pedido: { folio: 'MAN-1', status: 'Pendiente', source: 'checkout', subtotal: 100, iva: 16, shipping_cost: 0, total: 116,
+    items: [{ id: 10, name: 'A', price: 50, qty: 2 }] } }));
+  const r = await call({ p_admin_password: 'buena', accion: 'productos', origen: 'online', folio: 'MAN-1', lineas: [{ linea: 0, qty: 3 }] });
+  assert.equal(r.code, 200);
+  assert.equal(st.pedido.iva, 24); assert.equal(st.pedido.total, 174);
+  assert.equal(st.ledger.length, 0);
+});

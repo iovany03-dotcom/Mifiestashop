@@ -213,6 +213,7 @@ module.exports = async function handler(req, res) {
     { carrier: 'estafeta', service: '' },
     { carrier: 'ninetynineminutes', service: '' },
     { carrier: '99minutos', service: '' },
+    { carrier: 'imile', service: '' },
     { carrier: 'paquetexpress', service: 'nacional sin recolección' }
   ];
 

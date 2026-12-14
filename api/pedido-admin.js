@@ -21,6 +21,11 @@
 //
 //   - datos:     nota interna, fecha de entrega y guía (pedidos de la tienda).
 //   - historial: lista el historial de movimientos del pedido (cualquier origen).
+//   - productos: (solo pedidos de la tienda / manuales) quitar, agregar o cambiar cantidades.
+//               { lineas: [{ linea (posición actual en items) | id (producto nuevo), qty }] }
+//               Las líneas que ya estaban conservan su precio; las nuevas llevan el precio de menudeo del
+//               catálogo. Se recalculan subtotal, IVA (si el pedido lo lleva) y total, y si el pedido ya
+//               había descontado stock se ajusta la diferencia (motivo "edicion_pedido").
 //   - resena_regalo: (solo tickets del POS) adjunta o quita la reseña que dejó el cliente por un producto de regalo.
 //               { linea (posición en items), url?, comentario?, imagen?: {media_type, data (base64)}, quitar? }
 //
@@ -30,7 +35,7 @@
 // POST { p_admin_password, p_staff_email, p_staff_pin, accion, origen, folio,
 //        estado?, registradoPor? } -> { ok: true, estado?, piezasRegresadas, historialRegistrado }
 const historial = require('../lib/pedido-historial.js');
-const { rest, regresarStock } = require('../lib/pedido-stock.js');
+const { rest, regresarStock, bodegaDePedido } = require('../lib/pedido-stock.js');
 
 const SUPABASE_URL = 'https://iuoirslxjcyarvmrqyjd.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1b2lyc2x4amN5YXJ2bXJxeWpkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTg3OTUsImV4cCI6MjEwNDY3NDc5NX0.xX4w3DbmPuTenwpZcotLRH_O3YAdRrBdz4gTWviJs5k';
@@ -82,6 +87,106 @@ async function setEstado(api, origen, folio, estado) {
   const column = origen === 'online' ? 'status' : 'estado';
   const rows = await api(`${table}?folio=eq.${f}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ [column]: estado }) });
   return Array.isArray(rows) && rows.length > 0;
+}
+
+
+const NO_EDITABLES = ['Enviado', 'Entregado', 'Cancelado', 'Reembolsado'];
+const r2 = n => Math.round(n * 100) / 100;
+
+// Quitar / agregar / cambiar cantidades de un pedido de la tienda en línea o manual.
+async function editarProductos(api, folio, lineas, registradoPor) {
+  if (!Array.isArray(lineas) || lineas.length > 300) return { error: 'Lista de productos inválida.' };
+  const filas = await api(`pedidos_online?folio=eq.${encodeURIComponent(folio)}&select=status,items,subtotal,discount_amount,iva,shipping_cost,total,source,shipping_carrier&limit=1`);
+  const p = Array.isArray(filas) && filas[0];
+  if (!p) return { status: 404, error: 'Pedido no encontrado.' };
+  const estado = p.status === 'Pagado' ? 'Pago aceptado' : (p.status || 'Pendiente');
+  if (NO_EDITABLES.includes(estado)) return { status: 409, error: `El pedido está "${estado}": ya no se pueden cambiar sus productos.` };
+  const viejos = Array.isArray(p.items) ? p.items : [];
+
+  const nuevos = [];
+  const idsNuevos = [];
+  for (const l of lineas) {
+    const qty = Number(l && l.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 9999) return { error: 'Cantidad inválida.' };
+    if (l.linea !== undefined && l.linea !== null) {
+      const it = viejos[Number(l.linea)];
+      if (!Number.isInteger(Number(l.linea)) || !it) return { error: 'Línea del pedido inválida.' };
+      nuevos.push({ ...it, qty });
+    } else {
+      const id = parseInt(l.id, 10);
+      if (!(id > 0)) return { error: 'Producto inválido.' };
+      idsNuevos.push(id);
+      nuevos.push({ id, qty, _nuevo: true });
+    }
+  }
+  if (!nuevos.length) return { error: 'El pedido debe tener al menos un producto. Si ya no lo quiere, cancélalo.' };
+  if (idsNuevos.length) {
+    const cat = await api(`catalogo_productos?select=id,name,sku,price&id=in.(${[...new Set(idsNuevos)].join(',')})`);
+    const porId = new Map((Array.isArray(cat) ? cat : []).map(c => [Number(c.id), c]));
+    for (const it of nuevos.filter(x => x._nuevo)) {
+      const c = porId.get(it.id);
+      if (!c) return { error: `El producto #${it.id} no existe en el catálogo.` };
+      Object.assign(it, { name: c.name || `Producto #${it.id}`, sku: c.sku || `PS-${it.id}`, price: Number(c.price) || 0 });
+    }
+  }
+  // Una sola línea por producto (si se agrega uno que ya estaba, se suma a esa línea).
+  const items = [];
+  nuevos.forEach(it => {
+    const prev = it.id ? items.find(x => x.id && Number(x.id) === Number(it.id) && Number(x.price) === Number(it.price)) : null;
+    if (prev) prev.qty += it.qty; else { const c = { ...it }; delete c._nuevo; items.push(c); }
+  });
+
+  const subtotalViejo = Number(p.subtotal) || 0, desc0 = Number(p.discount_amount) || 0, envio = Number(p.shipping_cost) || 0;
+  const subtotal = r2(items.reduce((s, it) => s + (Number(it.price) || 0) * it.qty, 0));
+  const descuento = Math.min(desc0, subtotal);
+  const base = subtotal - descuento;
+  // IVA: los pedidos con "Requiero factura" lo guardan en la columna iva; los manuales con IVA solo lo
+  // llevan en el total ((subtotal − descuento) × 1.16 + envío). Se conserva la misma forma.
+  const ivaCol = Number(p.iva) || 0;
+  const base0 = subtotalViejo - desc0;
+  const ivaEnTotal = !(ivaCol > 0) && base0 > 0 && Math.abs(base0 * 1.16 + envio - Number(p.total)) <= 1;
+  const iva = ivaCol > 0 ? r2(base * 0.16) : 0;
+  const total = r2(ivaEnTotal ? base * 1.16 + envio : base + iva + envio);
+  const patch = { items, subtotal, iva: ivaCol > 0 ? iva : p.iva, total };
+  if (desc0 > 0) patch.discount_amount = descuento;
+  const rows = await api(`pedidos_online?folio=eq.${encodeURIComponent(folio)}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+  if (!Array.isArray(rows) || !rows.length) return { status: 404, error: 'Pedido no encontrado.' };
+
+  // Stock: solo si el pedido ya lo había descontado (pagado o manual). Se lleva cada producto a lo que dice el pedido.
+  let piezasAjustadas = 0;
+  const moves = await api(`pos_stock_moves?select=id_product,almacen,qty&folio=eq.${encodeURIComponent(folio)}`);
+  if (Array.isArray(moves) && moves.length) {
+    const neto = new Map(), almacenDe = new Map();
+    moves.forEach(m => {
+      const id = Number(m.id_product);
+      neto.set(id, (neto.get(id) || 0) + Number(m.qty || 0));
+      if (!almacenDe.has(id)) almacenDe.set(id, m.almacen);
+    });
+    const porDefecto = moves[0].almacen || bodegaDePedido(p.shipping_carrier);
+    const objetivo = new Map();
+    items.forEach(it => { const id = Number(it.id); if (id > 0) objetivo.set(id, (objetivo.get(id) || 0) + it.qty); });
+    const ajustes = [];
+    new Set([...neto.keys(), ...objetivo.keys()]).forEach(id => {
+      const delta = -(objetivo.get(id) || 0) - (neto.get(id) || 0);
+      if (Math.abs(delta) < 1e-9) return;
+      ajustes.push({ id_product: id, almacen: almacenDe.get(id) || porDefecto, qty: delta, motivo: 'edicion_pedido', folio, registrado_por: registradoPor || 'Admin' });
+      piezasAjustadas += Math.abs(delta);
+    });
+    if (ajustes.length) await api('pos_stock_moves', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(ajustes) });
+  }
+
+  // Detalle para el historial: qué cambió.
+  const cuenta = arr => { const m = new Map(); arr.forEach(it => { const k = `${it.id || ''}|${it.name}`; m.set(k, { name: it.name, qty: (m.get(k)?.qty || 0) + Number(it.qty) }); }); return m; };
+  const a = cuenta(viejos), b = cuenta(items), cambios = [];
+  new Set([...a.keys(), ...b.keys()]).forEach(k => {
+    const x = a.get(k)?.qty || 0, y = b.get(k)?.qty || 0, n = (a.get(k) || b.get(k)).name;
+    if (!x) cambios.push(`+ ${n} ×${y}`); else if (!y) cambios.push(`− ${n} (quitado)`); else if (x !== y) cambios.push(`${n}: ${x} → ${y}`);
+  });
+  const fmt = n => '$' + Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const detalle = `Productos editados: ${cambios.join(' · ') || 'sin cambios'} · Total: ${fmt(p.total)} → ${fmt(total)}`
+    + (desc0 > descuento ? ` · descuento ajustado a ${fmt(descuento)}` : '')
+    + (piezasAjustadas ? ` · stock ajustado (${piezasAjustadas} pzas)` : '');
+  return { pedido: { items, subtotal, iva: patch.iva, total, totalAnterior: Number(p.total), estado }, piezasAjustadas, detalle };
 }
 
 module.exports = async function handler(req, res) {
@@ -237,6 +342,15 @@ module.exports = async function handler(req, res) {
       await api(`pos_tickets?folio=eq.${encodeURIComponent(folio)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ items }) });
       const historialRegistrado = await historial.registrar(serviceRoleKey, { folio, origen, accion: 'resena_regalo', usuario, detalle: `Reseña adjunta por el regalo "${it.name}"` });
       res.status(200).json({ ok: true, resena: it.resena, historialRegistrado });
+      return;
+    }
+
+    if (accion === 'productos') {
+      if (origen !== 'online') { res.status(400).json({ error: 'Solo se pueden editar los productos de pedidos de la tienda en línea o manuales.' }); return; }
+      const r = await editarProductos(api, folio, body.lineas, registradoPor || usuario);
+      if (r.error) { res.status(r.status || 400).json({ error: r.error }); return; }
+      const historialRegistrado = await historial.registrar(serviceRoleKey, { folio, origen, accion: 'productos', usuario, detalle: r.detalle });
+      res.status(200).json({ ok: true, ...r.pedido, piezasAjustadas: r.piezasAjustadas, historialRegistrado });
       return;
     }
 

@@ -982,3 +982,28 @@ end $$;
 -- es >= al precio de venta (precio por caja/docena capturado como pieza): eso queda en recepcion_eventos como
 -- 'costo_no_actualizado'; los cambios hechos quedan como 'costo_actualizado' (antes/después).
 -- La definición completa está en Supabase: pg_get_functiondef('recep_autorizar_core'::regproc).
+
+-- ============================================================================
+-- Edición de productos de un pedido (api/pedido-admin.js, acción "productos"): al quitar o bajar
+-- piezas de un pedido que ya descontó stock, se regresa con motivo "edicion_pedido" (solo service_role
+-- y con folio). Migración stock_regla_ingreso_edicion_pedido.
+-- ============================================================================
+create or replace function public.pos_stock_moves_regla_ingreso() returns trigger language plpgsql as $f$
+declare v text := coalesce(current_setting('mfs.ingreso', true), '');
+        m text := split_part(coalesce(new.motivo, ''), ':', 1);
+begin
+  if tg_op = 'UPDATE' then
+    if new.qty is not distinct from old.qty and new.motivo is not distinct from old.motivo then return new; end if;
+    if new.qty is null or new.qty <= greatest(old.qty, 0) then return new; end if;
+    raise exception 'INGRESO NO PERMITIDO. Para registrar mercancía es obligatorio escanear primero la nota de compra del proveedor y completar el proceso de recepción inteligente.' using errcode = 'P0001';
+  end if;
+  if new.qty is null or new.qty <= 0 then return new; end if;
+  if v = 'recepcion' and m = 'compra' and new.recepcion_linea_id is not null then return new; end if;
+  if v = 'traspaso' and m = 'traspaso_entrada' then return new; end if;
+  if v = 'ajuste' and m = 'ajuste_entrada' then return new; end if;
+  if v = 'reversion' and new.revierte_id is not null then return new; end if;
+  if m = 'cancelacion' and current_user = 'service_role' then return new; end if;
+  if m = 'edicion_pedido' and current_user = 'service_role' and coalesce(new.folio, '') <> '' then return new; end if;
+  raise exception 'INGRESO NO PERMITIDO. Para registrar mercancía es obligatorio escanear primero la nota de compra del proveedor y completar el proceso de recepción inteligente.'
+    using errcode = 'P0001';
+end $f$;

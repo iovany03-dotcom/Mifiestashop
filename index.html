@@ -5849,7 +5849,11 @@
         
         <!-- PRODUCTS TABLE CARD -->
         <div class="card" style="padding:16px; border-radius:10px;">
-          <h3 style="margin-top:0; margin-bottom:12px; font-size:1.1rem; color:var(--text-primary);" id="odProdCountTitle">Productos (1)</h3>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+            <h3 style="margin:0; font-size:1.1rem; color:var(--text-primary);" id="odProdCountTitle">Productos (1)</h3>
+            <button class="btn secondary hidden" id="odEditItemsBtn" style="border-radius:6px; font-size:13px;" onclick="odEditarProductos()">✏️ Editar productos</button>
+          </div>
+          <div id="odEditItemsBox" class="hidden" style="margin-bottom:14px; padding:12px; border-radius:10px; border:1px dashed var(--primary, #7c3aed); background:rgba(124,58,237,.04);"></div>
 
           <div class="table-wrap" style="margin-bottom:14px;">
             <table style="width:100%; font-size:13px;">
@@ -8643,6 +8647,8 @@ function wholesaleNoteHTML(p, compact){
 // volver a él si la cantidad baja otra vez del umbral de mayoreo.
 function applyWholesalePricing(item) {
   if (!Number.isFinite(item.basePrice)) item.basePrice = item.price;
+  // Punto de venta: sin mayoreo, siempre precio de menudeo (item.sinMayoreo lo pone addToCart del POS).
+  if (item.sinMayoreo) { item.price = item.basePrice; return; }
   const threshold = item.priceMayoreoDesdeUnidades;
   const wholesalePrice = item.priceMayoreo;
   // threshold > 1 (no > 0): "desde 1 pieza" no es un descuento real por
@@ -8699,6 +8705,7 @@ function cartRegaloQty(id, delta) {
 async function addToCart(product) {
   // Si todavía no se sabe qué productos son de regalo, se espera la lista (es chica) antes de decidir.
   if (!regaloIds && !adminCatalogProducts.length) await Promise.race([cargarRegaloIds(), new Promise(r => setTimeout(r, 4000))]);
+  product = { ...product, sinMayoreo: true };   // en el POS no se aplica mayoreo
   if (!esRegaloResena(product.id)) return addToCartCore(product);
   document.getElementById('posRegaloElegir')?.remove();
   const ov = document.createElement('div');
@@ -15192,6 +15199,7 @@ function openOrderDetailModal(id){
     || { id, date: '—', customer: 'Cliente', total: 0, status: 'Pendiente', rawId: null };
 
   currentOrderObj = order;
+  if (odEditLineas) odCancelarEdicion();
 
   const totalStr = fmtMoney(order.total) + ' MXN';
   document.getElementById('odBreadcrumb').textContent = order.id;
@@ -18560,6 +18568,9 @@ function renderOdStatus(order) {
   ['odStatusSelect', 'odUpdateStatusBtn', 'odCancelBtn'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = esPs; });
   const cancelBtn = document.getElementById('odCancelBtn');
   if (cancelBtn) cancelBtn.classList.toggle('hidden', cancelado);
+  const editBtn = document.getElementById('odEditItemsBtn');
+  if (editBtn) editBtn.classList.toggle('hidden', !odProductosEditables(order));
+  if (!odProductosEditables(order)) { const eb = document.getElementById('odEditItemsBox'); if (eb) { eb.classList.add('hidden'); eb.innerHTML = ''; } }
   const delBtn = document.getElementById('odDeleteBtn');
   if (delBtn) delBtn.classList.toggle('hidden', esPs || !isSuperAdmin);
   // Facturar: solo pedidos de la tienda y tickets del POS (la factura queda ligada a ellos).
@@ -18569,6 +18580,108 @@ function renderOdStatus(order) {
   if (note) {
     note.textContent = esPs ? 'Pedido histórico de las cajas de PrestaShop: solo lectura.' : '';
     note.classList.toggle('hidden', !esPs);
+  }
+}
+
+// ---- Editar productos de un pedido (tienda en línea / manual): quitar, agregar o cambiar cantidades ----
+// api/pedido-admin.js (acción productos) recalcula subtotal, IVA y total y ajusta el stock si ya se descontó.
+const OD_NO_EDITABLES = ['Enviado', 'Entregado', 'Cancelado', 'Reembolsado'];
+function odProductosEditables(order) {
+  if (!order || orderOrigen(order) !== 'online') return false;
+  return !OD_NO_EDITABLES.some(e => e.toLowerCase() === String(order.status || '').toLowerCase());
+}
+let odEditLineas = null;   // [{ linea?, id?, name, sku, price, qty }]
+function odEditarProductos() {
+  const order = currentOrderObj;
+  if (!odProductosEditables(order)) return;
+  odEditLineas = (order.items || []).map((it, i) => ({ linea: i, id: it.id, name: it.name, sku: it.sku, price: Number(it.price) || 0, qty: Number(it.qty) || 1 }));
+  document.getElementById('odEditItemsBox').classList.remove('hidden');
+  odRenderEditor();
+}
+function odRenderEditor() {
+  const box = document.getElementById('odEditItemsBox');
+  if (!box || !odEditLineas) return;
+  const subtotal = odEditLineas.reduce((s, l) => s + l.price * l.qty, 0);
+  box.innerHTML = `
+    <div style="font-weight:800; margin-bottom:8px;">✏️ Editar productos del pedido</div>
+    <div style="display:flex; flex-direction:column; gap:6px;">
+      ${odEditLineas.map((l, i) => `
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:6px 0; border-bottom:1px solid var(--border);">
+          <div style="flex:1 1 200px; min-width:0;">${escapeHtml(l.name)}${l.linea === undefined ? ' <span style="font-size:11px; color:#16a34a; font-weight:700;">(nuevo)</span>' : ''}
+            <div style="font-size:11px; color:var(--text-muted);">${fmtMoney(l.price)} c/u</div></div>
+          <div style="display:flex; align-items:center; gap:4px;">
+            <button class="btn small secondary" onclick="odEditQty(${i}, -1)">−</button>
+            <input type="number" min="1" step="1" value="${l.qty}" style="width:60px; text-align:center;" onchange="odEditSetQty(${i}, this.value)">
+            <button class="btn small secondary" onclick="odEditQty(${i}, 1)">+</button>
+          </div>
+          <div style="width:90px; text-align:right; font-weight:700;">${fmtMoney(l.price * l.qty)}</div>
+          <button class="btn small secondary" style="color:#b91c1c; border-color:#fca5a5;" onclick="odEditQuitar(${i})">Quitar</button>
+        </div>`).join('') || '<div style="color:var(--text-muted); font-size:13px;">Sin productos.</div>'}
+    </div>
+    <div style="position:relative; margin-top:10px;">
+      <input type="text" id="odEditSearch" placeholder="Agregar producto: busca por nombre o código…" autocomplete="off" style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--border);" oninput="odEditBuscar(this.value)">
+      <div id="odEditResults" class="hidden" style="position:absolute; left:0; right:0; z-index:20; max-height:260px; overflow:auto; background:var(--card-bg, #fff); border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 20px rgba(0,0,0,.12);"></div>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px;">
+      <div style="font-size:13px;">Productos: <b>${fmtMoney(subtotal)}</b> <span style="color:var(--text-muted); font-size:11.5px;">(el total con envío, IVA y descuento se recalcula al guardar)</span></div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn secondary" onclick="odCancelarEdicion()">Cancelar</button>
+        <button class="btn primary" id="odEditGuardarBtn" onclick="odGuardarProductos()">Guardar cambios</button>
+      </div>
+    </div>`;
+}
+function odEditQty(i, d) { const l = odEditLineas[i]; if (!l) return; l.qty = Math.max(1, l.qty + d); odRenderEditor(); }
+function odEditSetQty(i, v) { const l = odEditLineas[i]; const q = parseInt(v, 10); if (!l) return; if (!(q > 0)) { odEditQuitar(i); return; } l.qty = q; odRenderEditor(); }
+function odEditQuitar(i) { odEditLineas.splice(i, 1); odRenderEditor(); }
+function odCancelarEdicion() { odEditLineas = null; const b = document.getElementById('odEditItemsBox'); b.classList.add('hidden'); b.innerHTML = ''; }
+function odEditBuscar(texto) {
+  const box = document.getElementById('odEditResults');
+  const q = normalizeEs(String(texto || '').trim());
+  if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const dataset = liveProducts.length > 0 ? liveProducts : PRODUCTS_DATA;
+  const matched = dataset.filter(p => normalizeEs(p.name).includes(q) || (p.sku && normalizeEs(p.sku).includes(q))).slice(0, 15);
+  box.innerHTML = matched.length ? matched.map(p => `
+    <div style="padding:8px 12px; cursor:pointer; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; gap:10px;" onclick="odEditAgregar('${String(p.id).replace(/[^A-Za-z0-9_-]/g, '')}')">
+      <span style="font-size:13px;">${escapeHtml(p.name)}</span><span style="font-size:13px; font-weight:700; white-space:nowrap;">${fmtMoney(p.price)}</span>
+    </div>`).join('') : '<div style="padding:10px 12px; color:var(--text-muted); font-size:13px;">Sin resultados.</div>';
+  box.classList.remove('hidden');
+}
+function odEditAgregar(id) {
+  const dataset = liveProducts.length > 0 ? liveProducts : PRODUCTS_DATA;
+  const p = dataset.find(x => String(x.id) === String(id));
+  if (!p) return;
+  const nueva = odEditLineas.find(l => l.linea === undefined && String(l.id) === String(p.id));
+  if (nueva) nueva.qty++;
+  else odEditLineas.push({ id: p.id, name: p.name, sku: p.sku, price: Number(p.price) || 0, qty: 1 });
+  odRenderEditor();
+  document.getElementById('odEditSearch')?.focus();
+}
+async function odGuardarProductos() {
+  const order = currentOrderObj;
+  if (!order || !odEditLineas) return;
+  if (!odEditLineas.length) { alert('El pedido debe tener al menos un producto. Si ya no lo quiere, cancélalo.'); return; }
+  const btn = document.getElementById('odEditGuardarBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
+  try {
+    const data = await pedidoAdminRequest({ accion: 'productos', origen: 'online', folio: order.id,
+      lineas: odEditLineas.map(l => l.linea !== undefined ? { linea: l.linea, qty: l.qty } : { id: l.id, qty: l.qty }) });
+    order.items = (data.items || []).map(it => ({ id: it.id || null, name: it.name, sku: it.sku, qty: it.qty, price: it.price, total: it.price * it.qty }));
+    order.subtotal = data.subtotal; order.total = data.total;
+    odCancelarEdicion();
+    renderOdProductRows(order.items);
+    document.getElementById('odSubtotalVal').textContent = fmtMoney(data.subtotal) + ' MXN';
+    document.getElementById('odTotalVal').textContent = fmtMoney(data.total) + ' MXN';
+    document.getElementById('odTotalBadge').textContent = fmtMoney(data.total) + ' MXN';
+    renderOrdersTableRows();
+    cargarHistorialPedido(order);
+    await refreshStockAfterOrderChange(data.piezasAjustadas);
+    const pagado = /pago aceptado|factura anticipada/i.test(data.estado || '');
+    alert(`Productos actualizados ✓\nTotal: ${fmtMoney(data.totalAnterior)} → ${fmtMoney(data.total)}`
+      + (data.piezasAjustadas ? `\nSe ajustaron ${data.piezasAjustadas} piezas de inventario.` : '')
+      + (pagado && Math.abs(data.total - data.totalAnterior) > 0.009 ? `\n\nOjo: el pedido ya estaba pagado. Cobra o regresa la diferencia de ${fmtMoney(Math.abs(data.total - data.totalAnterior))}.` : ''));
+  } catch (e) {
+    alert(e.message);
+    if (btn) { btn.disabled = false; btn.textContent = 'Guardar cambios'; }
   }
 }
 
@@ -21629,6 +21742,7 @@ function buildProductDetailHTML(p, qtyId, onAddToCart){
         <${qtyId === 'storefrontPageQty' ? 'h1' : 'h2'} style="margin:6px 0 10px; font-size:22px; color:#2e1065;">${p.name}</${qtyId === 'storefrontPageQty' ? 'h1' : 'h2'}>
         <div style="font-size:1.6rem; font-weight:800; color:var(--mf-orange);">${fmtMoney(p.price)}</div>
         ${wholesaleNoteHTML(p)}
+        <div class="pd-aviso-color" style="margin-top:8px; padding:8px 12px; border-radius:10px; background:#fff7e6; border:1px solid #ffe0a3; font-size:12.5px; color:#8a5a00;">🎨 Si buscas un solo color, puede que no aplique el precio de mayoreo.</div>
         <p style="color:#5b4a68; line-height:1.5; font-size:14px; margin-top:14px;">${desc}</p>
         <div id="productStockByBranch" style="display:none; margin-top:10px; padding:12px; border:1px solid #f0e6ef; border-radius:10px; background:var(--mf-cream);">
           <div style="font-size:11px; color:#8b7d97; font-weight:700; text-transform:uppercase; letter-spacing:.03em; margin-bottom:8px;">Existencia por sucursal</div>
