@@ -4797,6 +4797,7 @@
               </select></label>
             <label>Copias por producto: <input type="number" id="etqCopias" min="1" max="200" value="1" oninput="etqActualizarResumen()" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary); font-size:13px; width:70px;"></label>
             <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" id="etqConCodigo" checked onchange="etqVistaPrevia()"> Código de barras</label>
+            <label title="En los productos con mayoreo, la etiqueta agrega el precio del paquete (piezas × precio de mayoreo). Vacío = no se imprime. En la tabla puedes poner otro número de piezas por producto.">Precio de paquete de <input type="number" id="etqPaquete" min="0" max="999" placeholder="—" oninput="etqPaqueteGlobal(this.value)" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary); font-size:13px; width:64px;"> pzas <span style="color:var(--text-muted);">(solo los que tienen mayoreo)</span></label>
           </div>
           <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px; font-size:12.5px;">
             <button class="btn small" onclick="etqSeleccionar(true)">Seleccionar todos los de la lista</button>
@@ -4805,7 +4806,7 @@
           </div>
           <div class="table-wrap" style="max-height:60vh; overflow:auto;">
             <table>
-              <thead><tr><th style="width:34px;"></th><th>Producto</th><th>Precio</th><th>Mayoreo</th><th>Código</th></tr></thead>
+              <thead><tr><th style="width:34px;"></th><th>Producto</th><th>Precio</th><th>Mayoreo</th><th title="Piezas del paquete que se imprime en la etiqueta (solo con mayoreo). Vacío = usa el número general; 0 = sin paquete.">Paquete</th><th>Código</th></tr></thead>
               <tbody id="etqTabla"></tbody>
             </table>
           </div>
@@ -17607,6 +17608,29 @@ function etqMayoreo(p) {
   const pm = Number(p.priceMayoreo), desde = Number(p.priceMayoreoDesdeUnidades);
   return pm > 0 && desde > 1 && pm < Number(p.price) ? { precio: pm, desde } : null;
 }
+// Precio de paquete en la etiqueta (p. ej. "Paquete 12 pzas: $212.40"), solo en productos con mayoreo.
+// Número general de piezas + uno por producto (0 = sin paquete); se recuerdan en este navegador.
+let etqPaqueteNum = 0, etqPaqueteOverride = {};
+try { etqPaqueteNum = parseInt(localStorage.getItem('mfs_etq_paquete'), 10) || 0; etqPaqueteOverride = JSON.parse(localStorage.getItem('mfs_etq_paquete_prod') || '{}') || {}; } catch (e) {}
+function etqPaquete(p) {
+  const may = etqMayoreo(p);
+  if (!may) return null;
+  const o = etqPaqueteOverride[String(p.id)];
+  const n = o != null ? o : etqPaqueteNum;
+  if (!(n > 1)) return null;
+  const unit = n >= may.desde ? may.precio : Number(p.price);
+  return { piezas: n, total: Math.round(unit * n * 100) / 100 };
+}
+function etqPaqueteGuardar() { try { localStorage.setItem('mfs_etq_paquete', String(etqPaqueteNum || '')); localStorage.setItem('mfs_etq_paquete_prod', JSON.stringify(etqPaqueteOverride)); } catch (e) {} }
+function etqPaqueteGlobal(v) { etqPaqueteNum = Math.max(0, parseInt(v, 10) || 0); etqPaqueteGuardar(); etqRender(); }
+function etqPaqueteProducto(id, v) {
+  const n = parseInt(v, 10);
+  if (v === '' || !Number.isFinite(n)) delete etqPaqueteOverride[id]; else etqPaqueteOverride[id] = Math.max(0, n);
+  etqPaqueteGuardar();
+  const p = adminCatalogDataset().find(x => String(x.id) === id);
+  const pq = p && etqPaquete(p); const el = document.getElementById('etqPq-' + id); if (el) el.textContent = pq ? fmtMoney(pq.total) : '';
+  etqVistaPrevia();
+}
 async function etqIniciar() {
   if (!adminCatalogProducts.length) {
     document.getElementById('etqInfo').textContent = 'Cargando productos…';
@@ -17617,6 +17641,7 @@ async function etqIniciar() {
     etqCats = etqListaCategorias();
     etqCatsSel = new Set(etqCats.map(c => c.nombre));
     etqCatPintar();
+    const inp = document.getElementById('etqPaquete'); if (inp && etqPaqueteNum) inp.value = etqPaqueteNum;
     document.addEventListener('click', e => { const d = document.getElementById('etqCatDet'); if (d && d.open && !d.contains(e.target)) d.open = false; });
   }
   etqRender();
@@ -17645,8 +17670,9 @@ function etqRender() {
       <td>${escapeHtml(p.name || '')}</td>
       <td>${fmtMoney(p.price)}</td>
       <td>${may ? `${fmtMoney(may.precio)} <span style="font-size:11px; color:var(--text-muted);">desde ${may.desde} pzas</span>` : '—'}</td>
+      <td>${may ? (() => { const id = String(p.id).replace(/'/g, ''); const o = etqPaqueteOverride[id]; const pq = etqPaquete(p); return `<input type="number" min="0" max="999" value="${o != null ? o : ''}" placeholder="${etqPaqueteNum || '—'}" oninput="etqPaqueteProducto('${id}', this.value)" style="width:56px; padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary); font-size:12px;"> <span id="etqPq-${id}" style="font-size:11px; color:var(--text-muted);">${pq ? fmtMoney(pq.total) : ''}</span>`; })() : '—'}</td>
       <td style="font-size:11px; font-family:monospace;">${escapeHtml(etqCodigo(p))}</td></tr>`;
-  }).join('') || '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-muted);">Sin productos con este filtro.</td></tr>';
+  }).join('') || '<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">Sin productos con este filtro.</td></tr>';
   const desactivados = adminCatalogDataset().filter(p => !etqActivo(p)).length;
   document.getElementById('etqInfo').textContent = (lista.length > mostrar.length ? `Mostrando ${mostrar.length} de ${lista.length} productos (usa el buscador para ver otros). "Seleccionar todos" incluye los ${lista.length}.` : `${lista.length} productos en la lista.`)
     + (desactivados ? ` Solo productos activos: los ${desactivados} desactivados no aparecen ni se imprimen.` : '');
@@ -17680,17 +17706,18 @@ const ETQ_FORMATOS = {
 // recuadro con el mayoreo (piezas, precio por pieza y cuánto ahorra) o "Sin mayoreo".
 function etqHtml(p, f, conCodigo) {
   const may = etqMayoreo(p);
+  const pq = etqPaquete(p);
   const cod = etqCodigo(p);
   const barras = conCodigo ? `<div class="b">${code128Svg(cod, 40)}</div><div class="c">${escapeHtml(cod)}</div>` : '';
   if (f.tienda) {
     const ahorro = may ? Math.round((1 - may.precio / Number(p.price)) * 100) : 0;
     return `<div class="etq t"><div class="marca">MI FIESTA SHOP</div><div class="n">${escapeHtml(p.name || '')}</div>
       <div class="p">${fmtMoney(p.price)}</div>
-      <div class="m">${may ? `<b>Mayoreo desde ${may.desde} piezas</b><span>${fmtMoney(may.precio)} c/u &nbsp;|&nbsp; Ahorra ${ahorro}%</span>` : '<b>Sin mayoreo</b>'}</div>${barras}</div>`;
+      <div class="m">${may ? `<b>Mayoreo desde ${may.desde} piezas</b><span>${fmtMoney(may.precio)} c/u &nbsp;|&nbsp; Ahorra ${ahorro}%</span>${pq ? `<i>Paquete ${pq.piezas} pzas: ${fmtMoney(pq.total)}</i>` : ''}` : '<b>Sin mayoreo</b>'}</div>${barras}</div>`;
   }
   return `<div class="etq"><div class="n">${escapeHtml(p.name || '')}</div>
     <div class="p">${fmtMoney(p.price)}</div>
-    ${may ? `<div class="m">Mayoreo ${fmtMoney(may.precio)} desde ${may.desde} pzas</div>` : ''}${barras}</div>`;
+    ${may ? `<div class="m">Mayoreo ${fmtMoney(may.precio)} desde ${may.desde} pzas${pq ? ` · Paq. ${pq.piezas}: ${fmtMoney(pq.total)}` : ''}</div>` : ''}${barras}</div>`;
 }
 
 // CSS de las etiquetas; `scope` lo limita a la vista previa del panel.
@@ -17701,9 +17728,9 @@ function etqCss(f, scope) {
        ${S}.marca { width: calc(100% + 5mm); margin: 0 -2.5mm 1.5mm; background: #5b2a86; color: #fff; font-size: 6pt; font-weight: bold; padding: 0.8mm 0; letter-spacing: .3px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
        ${S}.n { font-size: 8pt; font-weight: bold; line-height: 1.15; max-height: 2.4em; overflow: hidden; }
        ${S}.p { margin: auto 0; font-size: 20pt; font-weight: bold; color: #6b2a8a; line-height: 1.1; }
-       ${S}.m { width: 100%; box-sizing: border-box; margin-top: 1.5mm; background: #ececf0; border-radius: 1.5mm; padding: 1.4mm 1mm; font-size: 6.2pt; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-       ${S}.m b { display: block; } ${S}.m span { display: block; font-size: 5.8pt; color: #444; }
-       ${S}.b { width: 100%; margin-top: 1.2mm; } ${S}.b svg { width: 100%; height: 5.5mm; display: block; }
+       ${S}.m { width: 100%; box-sizing: border-box; margin-top: 1.2mm; background: #ececf0; border-radius: 1.5mm; padding: 1mm 1mm; font-size: 6.2pt; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+       ${S}.etq.t > * { flex-shrink: 0; } ${S}.m b { display: block; } ${S}.m span { display: block; font-size: 5.8pt; color: #444; } ${S}.m i { display: block; font-style: normal; font-weight: bold; font-size: 7pt; color: #6b2a8a; margin-top: 0.2mm; line-height: 1.2; }
+       ${S}.b { width: 100%; margin-top: 0.8mm; } ${S}.b svg { width: 100%; height: 5mm; display: block; }
        ${S}.c { font-size: 6.5pt; line-height: 1.1; margin-top: 0.3mm; letter-spacing: 1px; font-family: monospace; }`
     : `${S}.etq { box-sizing: border-box; width: ${f.w}mm; height: ${f.h}mm; padding: 1.2mm 1.5mm; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; text-align: center; font-family: monospace; color: #000; background: #fff; }
        ${S}.n { font-size: ${f.nombre}pt; font-weight: bold; line-height: 1.1; max-height: 2.2em; overflow: hidden; }
