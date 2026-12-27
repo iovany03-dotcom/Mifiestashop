@@ -6952,6 +6952,49 @@ function setStaffCreds(email, pin){
 }
 // Credenciales de "sesión válida" (admin o cajero) para las RPC que
 // cualquiera de los dos puede usar (tickets POS, promociones, ajustes).
+// Lo que se guarda en este navegador es una ficha de sesión ("mfst_...") que da el servidor al entrar
+// (funciones panel_entrar*), nunca la contraseña ni el PIN. Los nombres p_admin_password / p_staff_pin
+// se conservan porque así se llaman los parámetros de todas las funciones.
+const MSG_LOGIN_BLOQUEADO = 'Demasiados intentos fallidos. Por seguridad espera 15 minutos y vuelve a intentar.';
+const esFicha = v => String(v || '').startsWith('mfst_');
+function abrirSesionStaff(d) {
+  currentStaffSession = { id: d.id, nombre: d.nombre, email: d.email, rol: d.rol, permisos: Array.isArray(d.permisos) ? d.permisos : [] };
+  setAdminPassword(null);
+  setStaffCreds(d.email, d.token);
+  localStorage.setItem('mf_admin_logged_in', 'true');
+  localStorage.setItem('mf_staff_session', JSON.stringify(currentStaffSession));
+}
+// Equipos que ya tenían sesión con la versión anterior: se cambia una vez la contraseña/PIN guardados
+// por una ficha y se recarga. Sin conexión no se toca nada; si ya no es válida, se pide entrar de nuevo.
+async function canjearCredencialesGuardadas() {
+  const adm = getAdminPassword(), edi = getEditPassword(), st = getStaffCreds();
+  let cambio = false, fuera = false;
+  try {
+    if (adm && !esFicha(adm)) {
+      const d = await sbRpc('panel_entrar', { p_email: null, p_password: adm });
+      if (d && d.token) { setAdminPassword(d.token); cambio = true; }
+      else if (d && d.error === 'credenciales') { setAdminPassword(null); fuera = true; }
+    }
+    if (st && st.pin && !esFicha(st.pin)) {
+      const d = currentStaffSession ? await sbRpc('panel_entrar_pin', { p_id: parseInt(currentStaffSession.id, 10), p_pin: st.pin }) : { error: 'credenciales' };
+      if (d && d.token) { abrirSesionStaff(d); cambio = true; }
+      else if (d && d.error === 'credenciales') { setStaffCreds(null, null); if (currentStaffSession) fuera = true; }
+    }
+    if (edi && !esFicha(edi)) {
+      const d = await sbRpc('panel_entrar_edicion', { p_password: edi });
+      if (d && d.token) { setEditPassword(d.token); cambio = true; }
+      else if (d && d.error === 'credenciales') { setEditPassword(null); sessionStorage.removeItem('mfs_unlocked'); }
+    }
+  } catch (e) { /* sin conexión: se intenta la próxima vez */ }
+  if (fuera) cerrarSesionVencida();
+  else if (cambio && window.location.pathname.startsWith('/admin')) window.location.reload();
+}
+function cerrarSesionVencida() {
+  ['mf_admin_logged_in', 'mf_staff_session'].forEach(k => localStorage.removeItem(k));
+  currentStaffSession = null;
+  setAdminPassword(null); setStaffCreds(null, null);
+  if (window.location.pathname.startsWith('/admin')) window.location.reload(); // abre la pantalla de acceso
+}
 function getSessionCredsParams(){
   const staff = getStaffCreds();
   return {
@@ -7063,14 +7106,14 @@ loadStaffSessionFromStorage();
 // abrir el panel y al regresar a la pestaña (como mucho una vez por minuto).
 let staffPermsRefrescadoAt = 0;
 async function refrescarPermisosStaff() {
-  if (!currentStaffSession || !currentStaffSession.id) return;
-  const creds = getStaffCreds();
-  if (!creds || !creds.pin || Date.now() - staffPermsRefrescadoAt < 60000) return;
+  const c = getSessionCredsParams();
+  // Una credencial de la versión anterior la cambia canjearCredencialesGuardadas().
+  if (!(esFicha(c.p_admin_password) || esFicha(c.p_staff_pin)) || Date.now() - staffPermsRefrescadoAt < 60000) return;
   staffPermsRefrescadoAt = Date.now();
   try {
-    const rows = await sbRpc('rpc_staff_login', { p_id: parseInt(currentStaffSession.id, 10), p_pin: creds.pin });
-    const person = Array.isArray(rows) ? rows[0] : rows;
-    if (!person) return;
+    const person = await sbRpc('panel_mi_sesion', c);
+    if (person === null) { cerrarSesionVencida(); return; } // venció, cambió su PIN/contraseña o ya no está activo
+    if (person.tipo !== 'staff' || !currentStaffSession) return;
     const permisos = Array.isArray(person.permisos) ? person.permisos : [];
     const antes = JSON.stringify(currentStaffSession.permisos || []);
     currentStaffSession = { ...currentStaffSession, nombre: person.nombre, rol: person.rol, permisos };
@@ -7078,6 +7121,7 @@ async function refrescarPermisosStaff() {
     if (antes !== JSON.stringify(permisos)) applyStaffPermissionsUI();
   } catch (e) { /* sin conexión: se queda con los permisos guardados */ }
 }
+canjearCredencialesGuardadas();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refrescarPermisosStaff(); });
 
 function hasPermission(viewName) {
@@ -7602,24 +7646,17 @@ async function handleStaffLogin() {
     return;
   }
 
-  let rows = [];
-  try {
-    rows = await sbRpc('rpc_staff_login', { p_id: parseInt(id, 10), p_pin: pin });
-  } catch (e) { rows = []; }
-
-  const person = Array.isArray(rows) ? rows[0] : rows;
-  if (!person) {
-    if (err) { err.textContent = 'PIN incorrecto o usuario inactivo.'; err.classList.remove('hidden'); }
+  let d = null, sinRed = false;
+  try { d = await sbRpc('panel_entrar_pin', { p_id: parseInt(id, 10), p_pin: pin }); } catch (e) { sinRed = true; }
+  if (pinInput) pinInput.value = '';
+  if (!d || !d.token) {
+    if (err) {
+      err.textContent = sinRed ? 'No se pudo conectar. Revisa tu internet e intenta de nuevo.' : d && d.error === 'bloqueado' ? MSG_LOGIN_BLOQUEADO : 'PIN incorrecto o usuario inactivo.';
+      err.classList.remove('hidden');
+    }
     return;
   }
-
-  currentStaffSession = {
-    id: person.id, nombre: person.nombre, email: person.email,
-    rol: person.rol, permisos: Array.isArray(person.permisos) ? person.permisos : []
-  };
-  setStaffCreds(person.email, pin);
-  localStorage.setItem('mf_admin_logged_in', 'true');
-  localStorage.setItem('mf_staff_session', JSON.stringify(currentStaffSession));
+  abrirSesionStaff(d);
   closeLoginModal();
   showAdminDashboard();
 }
@@ -7861,18 +7898,22 @@ document.getElementById('gatePw')?.addEventListener('keydown', (e)=>{ if(e.key==
 
 async function checkGate(){
   const pw = document.getElementById('gatePw').value;
-  let ok = false;
-  try { ok = await sbRpc('rpc_check_edit', { p_password: pw }); } catch (e) { ok = false; }
+  let d = null;
+  try { d = await sbRpc('panel_entrar_edicion', { p_password: pw }); } catch (e) { d = null; }
+  document.getElementById('gatePw').value = '';
 
-  if (ok){
-    setEditPassword(pw);
+  if (d && d.token){
+    setEditPassword(d.token);
     sessionStorage.setItem('mfs_unlocked', '1');
     document.getElementById('gate').classList.add('hidden');
     document.getElementById('costosContent').classList.remove('hidden');
     loadGastos();
     loadProductos();
   } else {
-    document.getElementById('gateErr').classList.remove('hidden');
+    const ge = document.getElementById('gateErr');
+    if (!ge.dataset.txt) ge.dataset.txt = ge.textContent;
+    ge.textContent = d && d.error === 'bloqueado' ? MSG_LOGIN_BLOQUEADO : ge.dataset.txt;
+    ge.classList.remove('hidden');
   }
 }
 
@@ -18938,44 +18979,26 @@ async function handleAdminLogin() {
   const pass = (document.getElementById('loginPassword')?.value || '').trim();
   const err = document.getElementById('loginErrorMsg');
 
-  // La contraseña ya no se compara en el navegador contra un valor fijo en
-  // el JS (cualquiera podía leerla en el código fuente): se verifica en el
-  // servidor de base de datos, que nunca revela la contraseña real.
-  if (email === 'i.ovany.03@gmail.com') {
-    let ok = false;
-    try { ok = await sbRpc('rpc_check_admin', { p_password: pass }); } catch (e) { ok = false; }
-    if (ok) {
-      setAdminPassword(pass);
+  // La contraseña se verifica en el servidor (panel_entrar), que cuenta los intentos fallidos, decide si es
+  // el administrador o personal, y responde con una ficha de sesión.
+  let d = null, sinRed = false;
+  try { d = await sbRpc('panel_entrar', { p_email: email, p_password: pass }); } catch (e) { sinRed = true; }
+  if (email && d && d.token) {
+    document.getElementById('loginPassword').value = '';
+    if (d.tipo === 'admin') {
+      setAdminPassword(d.token);
       localStorage.setItem('mf_admin_logged_in', 'true');
       localStorage.removeItem('mf_staff_session');
       setStaffCreds(null, null);
       currentStaffSession = null;
-      closeLoginModal();
-      showAdminDashboard();
-      return;
-    }
-  } else {
-    // No es el correo del admin: puede ser personal con correo+contraseña
-    // configurados (ver rpc_staff_set_password en "Editar Personal").
-    let rows = [];
-    try { rows = await sbRpc('rpc_staff_login_password', { p_email: email, p_password: pass }); } catch (e) { rows = []; }
-    const person = Array.isArray(rows) ? rows[0] : rows;
-    if (person) {
-      currentStaffSession = {
-        id: person.id, nombre: person.nombre, email: person.email,
-        rol: person.rol, permisos: Array.isArray(person.permisos) ? person.permisos : []
-      };
-      setStaffCreds(person.email, person.pin);
-      localStorage.setItem('mf_admin_logged_in', 'true');
-      localStorage.setItem('mf_staff_session', JSON.stringify(currentStaffSession));
-      closeLoginModal();
-      showAdminDashboard();
-      return;
-    }
+    } else abrirSesionStaff(d);
+    closeLoginModal();
+    showAdminDashboard();
+    return;
   }
 
   if (err) {
-    err.textContent = 'Credenciales incorrectas. Verifique el usuario o contraseña.';
+    err.textContent = sinRed ? 'No se pudo conectar. Revisa tu internet e intenta de nuevo.' : d && d.error === 'bloqueado' ? MSG_LOGIN_BLOQUEADO : 'Credenciales incorrectas. Verifique el usuario o contraseña.';
     err.classList.remove('hidden');
   }
 }
@@ -21209,6 +21232,8 @@ function fireConfettiBurst(x, y){
 }
 
 function logoutAdmin() {
+  // La ficha deja de servir también en el servidor.
+  [getAdminPassword(), getEditPassword(), (getStaffCreds() || {}).pin].filter(esFicha).forEach(t => sbRpc('panel_salir', { p_token: t }).catch(() => {}));
   localStorage.removeItem('mf_admin_logged_in');
   localStorage.removeItem('mf_staff_session');
   currentStaffSession = null;
