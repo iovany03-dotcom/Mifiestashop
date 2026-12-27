@@ -388,7 +388,7 @@ test('api/crear-pedido: aplica el cupón con el subtotal del servidor y lo guard
   };
   const pedido = (extra) => ({ method: 'POST', body: {
     items: [{ id: 83591, qty: 1, price: 1 }], customer_name: 'Cinthya', customer_email: 'c@x.com', customer_phone: '8444940974',
-    address: 'Calle 1', colonia: 'Centro', municipio: 'Saltillo', estado: 'Coahuila', cp: '25019', shipping_cost: 0, payment_method: 'Mercado Pago', ...extra
+    address: 'Calle 1', colonia: 'Centro', municipio: 'Saltillo', estado: 'Coahuila', cp: '25019', shipping_carrier: 'Envío estándar', payment_method: 'Mercado Pago', ...extra
   } });
   try {
     const res = response();

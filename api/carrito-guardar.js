@@ -28,8 +28,11 @@
 // el nombre/correo/teléfono que se había capturado antes.
 const SUPABASE_URL = 'https://iuoirslxjcyarvmrqyjd.supabase.co';
 const MAX_ITEMS = 50;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const CART_KEY_RE = /^[a-zA-Z0-9_-]{8,100}$/;
+
+// Endpoint público: el texto se guarda sin < ni > para que nunca pueda volverse código en el panel.
+const limpio = (v, max) => String(v ?? '').replace(/[<>\u0000-\u001f]/g, ' ').trim().slice(0, max);
 
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -65,12 +68,12 @@ module.exports = async function handler(req, res) {
     .map(it => ({
       id: parseInt(it && it.id, 10),
       qty: Math.max(1, Math.min(999, parseInt(it && it.qty, 10) || 1)),
-      name: String((it && it.name) || '').slice(0, 200),
-      price: Number(it && it.price) || 0
+      name: limpio(it && it.name, 200),
+      price: Math.min(1e6, Math.max(0, Number(it && it.price) || 0))
     }))
     .filter(it => Number.isFinite(it.id) && it.id > 0);
 
-  const converted = body.converted ? String(body.converted).trim().slice(0, 40) : null;
+  const converted = body.converted ? limpio(body.converted, 40) : null;
 
   // Sin productos y sin marcar como convertido: nada que guardar (evita
   // filas vacías desde que se genera el cartKey, antes de agregar algo).
@@ -85,11 +88,11 @@ module.exports = async function handler(req, res) {
     subtotal: items.reduce((s, i) => s + i.price * i.qty, 0),
     date_upd: new Date().toISOString()
   };
-  const name = String(body.customerName || '').trim().slice(0, 120);
+  const name = limpio(body.customerName, 120);
   if (name) row.customer_name = name;
   const email = String(body.customerEmail || '').trim().toLowerCase();
   if (EMAIL_RE.test(email)) row.customer_email = email;
-  const phone = String(body.customerPhone || '').trim().slice(0, 40);
+  const phone = limpio(body.customerPhone, 40);
   if (phone) row.customer_phone = phone;
   if (converted) row.order_reference = converted;
 

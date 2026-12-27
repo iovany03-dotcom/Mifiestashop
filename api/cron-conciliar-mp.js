@@ -50,7 +50,8 @@ module.exports = async function handler(req, res) {
       revisados: resultados.length,
       conIntentos: resultados.filter(x => x.intentos > 0).length,
       sinIntentos: resultados.filter(x => x.intentos === 0).length,
-      resultados
+      // Los folios solo salen si la ruta está protegida con CRON_SECRET (sin él, cualquiera puede abrirla).
+      ...(expected ? { resultados } : {})
     });
   } catch (e) {
     console.error('cron-conciliar-mp:', e.message);

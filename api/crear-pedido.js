@@ -15,16 +15,18 @@
 //   items: [{ id, qty }],           // solo id + cantidad; el precio se ignora
 //   customer_name, customer_email, customer_phone,
 //   address, colonia, municipio, estado, cp,
-//   shipping_cost, shipping_carrier, payment_method,
+//   shipping_price, shipping_signature, shipping_carrier,  // tarifa elegida y su firma (lib/envio-firma.js)
+//   payment_method,
 //   coupon_code                     // opcional (cupones de "Retransmisiones")
 // }
 // -> { folio, subtotal, descuento, total, items: [{id,name,sku,price,qty}] }
 
 const { fetchPreciosActivos } = require('../lib/catalogo-supabase.js');
 const { validarCupon, normalizarCodigo } = require('../lib/cupones.js');
+const { costoEnvio } = require('../lib/envio-firma.js');
+const crypto = require('node:crypto');
 
 const SUPABASE_URL = 'https://iuoirslxjcyarvmrqyjd.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1b2lyc2x4amN5YXJ2bXJxeWpkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTg3OTUsImV4cCI6MjEwNDY3NDc5NX0.xX4w3DbmPuTenwpZcotLRH_O3YAdRrBdz4gTWviJs5k';
 
 // Recoger en tienda: sin costo de envío ni dirección del cliente; se elige la sucursal.
 const PICKUP_BRANCHES = {
@@ -35,7 +37,9 @@ const PICKUP_BRANCHES = {
 
 const MAX_LINES = 50;
 const MAX_QTY_PER_LINE = 999;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+// Datos del cliente: texto simple. Sin < ni > nunca pueden volverse código en ninguna pantalla.
+const limpio = (v, max) => String(v ?? '').replace(/[<>\u0000-\u001f]/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, max);
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -54,10 +58,13 @@ module.exports = async function handler(req, res) {
   }
 
   const {
-    items, customer_name, customer_email, customer_phone,
-    address, colonia, municipio, estado, cp,
-    shipping_cost, shipping_carrier, payment_method, coupon_code, pickup_branch, requiere_factura
+    items, payment_method, coupon_code, pickup_branch, requiere_factura, shipping_price, shipping_signature
   } = body;
+  const customer_name = limpio(body.customer_name, 200), customer_phone = limpio(body.customer_phone, 40);
+  const customer_email = String(body.customer_email || '').trim().slice(0, 200);
+  const address = limpio(body.address, 300), colonia = limpio(body.colonia, 120), municipio = limpio(body.municipio, 120);
+  const estado = limpio(body.estado, 60), cp = limpio(body.cp, 10);
+  const shipping_carrier = limpio(body.shipping_carrier, 100);
 
   if (!Array.isArray(items) || items.length === 0 || items.length > MAX_LINES) {
     res.status(400).json({ error: 'Carrito inválido' });
@@ -77,9 +84,9 @@ module.exports = async function handler(req, res) {
     res.status(400).json({ error: 'Faltan datos de contacto o envío' });
     return;
   }
-  const shippingCostNum = pickup ? 0 : Number(shipping_cost);
-  if (!Number.isFinite(shippingCostNum) || shippingCostNum < 0) {
-    res.status(400).json({ error: 'Costo de envío inválido' });
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceRoleKey) {
+    res.status(500).json({ error: 'No se pueden registrar pedidos en este momento. Intenta en unos minutos o escríbenos por WhatsApp.' });
     return;
   }
 
@@ -98,15 +105,25 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    if (resolved.some(r => !(r.price > 0))) {
+      res.status(400).json({ error: 'Uno de los productos no tiene precio de venta en línea. Escríbenos por WhatsApp para cotizarlo.' });
+      return;
+    }
+
     const subtotal = resolved.reduce((s, it) => s + it.price * it.qty, 0);
+
+    // Envío: la tarifa debe venir firmada por nuestro cotizador (o ser la estimada, que se recalcula).
+    const shippingCostNum = pickup ? 0 : costoEnvio({ cp, paqueteria: shipping_carrier, precio: shipping_price, firma: shipping_signature, subtotal });
+    if (shippingCostNum === null) {
+      res.status(400).json({ error: 'La cotización de tu envío venció. Recarga la página y vuelve a elegir tu opción de envío (tu carrito se conserva).' });
+      return;
+    }
 
     // Cupón: se valida y calcula aquí con el subtotal real (lo que haya
     // calculado el navegador se ignora). Si no aplica, se avisa en vez de
     // cobrar sin el descuento que el cliente esperaba.
     let descuento = 0, cuponCodigo = null, cuponEtiqueta = null;
     if (coupon_code && String(coupon_code).trim()) {
-      const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-      if (!serviceRoleKey) { res.status(400).json({ error: 'Los cupones no están disponibles en este momento. Quita el cupón para continuar.' }); return; }
       const c = await validarCupon(serviceRoleKey, coupon_code, { email: customer_email, subtotal });
       if (!c.ok) { res.status(400).json({ error: c.error, cuponInvalido: true }); return; }
       descuento = c.descuento;
@@ -119,19 +136,17 @@ module.exports = async function handler(req, res) {
     const conFactura = requiere_factura === true || requiere_factura === 'true';
     const iva = conFactura ? Math.round((subtotal - descuento) * 0.16 * 100) / 100 : 0;
     const total = Math.round((subtotal - descuento + iva + shippingCostNum) * 100) / 100;
-    const folio = 'WEB-' + Date.now().toString().slice(-6);
     const fullAddress = pickup ? `Recoger en tienda: ${pickup.name} (${pickup.address})` : `${address}, Col. ${colonia}, ${municipio}, ${estado}, CP ${cp}`;
 
     const orderPayload = {
-      folio,
-      customer_name: String(customer_name).slice(0, 200),
+      customer_name,
       customer_email,
-      customer_phone: String(customer_phone).slice(0, 40),
+      customer_phone,
       shipping_address: fullAddress,
       shipping_cp: pickup ? '' : String(cp).slice(0, 10),
       shipping_cost: shippingCostNum,
-      shipping_carrier: pickup ? `Recoger en tienda - ${pickup.name}` : (shipping_carrier ? String(shipping_carrier).slice(0, 100) : ''),
-      payment_method: payment_method ? String(payment_method).slice(0, 40) : '',
+      shipping_carrier: pickup ? `Recoger en tienda - ${pickup.name}` : shipping_carrier,
+      payment_method: limpio(payment_method, 40),
       items: resolved.map(({ id, name, sku, price, qty }) => ({ id, name, sku, price, qty })),
       subtotal,
       iva,
@@ -141,23 +156,30 @@ module.exports = async function handler(req, res) {
       ...(cuponCodigo ? { discount_amount: descuento, discount_label: cuponEtiqueta, cupon_codigo: cuponCodigo } : {})
     };
 
-    try {
-      await fetch(`${SUPABASE_URL}/rest/v1/pedidos_online`, {
+    if (!(total > 0)) { res.status(400).json({ error: 'El total del pedido no es válido. Escríbenos por WhatsApp.' }); return; }
+
+    // Se guarda con la llave de servicio. Folio al azar (no se puede adivinar el del siguiente cliente);
+    // la columna es única: si ya existe se intenta con otro. Sin guardar el pedido NO se cobra.
+    let folio = null;
+    for (let i = 0; i < 6 && !folio; i++) {
+      const candidato = 'WEB-' + crypto.randomInt(100000, 1000000);
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/pedidos_online`, {
         method: 'POST',
         headers: {
-          apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}`,
           'Content-Type': 'application/json', Prefer: 'return=minimal'
         },
-        body: JSON.stringify(orderPayload)
+        body: JSON.stringify({ folio: candidato, ...orderPayload })
       });
-      // Sin aviso push aquí: el pedido aún no está pagado. El aviso sale cuando el pago se acredita (lib/mp-pago.js).
-    } catch (e) {
-      // Si Supabase falla seguimos respondiendo con el pedido calculado: el
-      // checkout no debe romperse por esto, igual que el resto del sitio.
+      if (r.ok) folio = candidato;
+      else if (r.status !== 409) throw new Error(`pedidos_online -> HTTP ${r.status}`);
     }
+    if (!folio) throw new Error('sin folio disponible');
+    // Sin aviso push aquí: el pedido aún no está pagado. El aviso sale cuando el pago se acredita (lib/mp-pago.js).
 
-    res.status(200).json({ folio, subtotal, descuento, cupon: cuponCodigo, iva, total, items: orderPayload.items });
+    res.status(200).json({ folio, envio: shippingCostNum, subtotal, descuento, cupon: cuponCodigo, iva, total, items: orderPayload.items });
   } catch (err) {
-    res.status(502).json({ error: 'No se pudo validar el pedido', detail: String(err) });
+    console.error('crear-pedido:', err.message);
+    res.status(502).json({ error: 'No se pudo registrar tu pedido y no se hizo ningún cobro. Intenta de nuevo.' });
   }
 };

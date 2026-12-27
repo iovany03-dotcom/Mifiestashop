@@ -9208,7 +9208,7 @@ async function confirmPOSSale() {
   tr.innerHTML = `
     <td><b>${folio}</b></td>
     <td>${new Date().toLocaleString('es-MX')}</td>
-    <td>${clienteNombre}</td>
+    <td>${escapeHtml(clienteNombre)}</td>
     <td><span class="pill ok">Sistema POS</span></td>
     <td>${fmtMoney(total)}</td>
     <td><span class="pill ok">Pago Aceptado</span></td>
@@ -11177,6 +11177,16 @@ function agregarFotoUrl() {
 
 // Sube las fotos elegidas (una o varias) al almacenamiento de Supabase (bucket público "assets") y las
 // agrega a la lista; se guardan con el producto al dar Guardar.
+// Sube una foto del panel: api/subir-foto.js revisa la sesión y da un permiso de una sola subida.
+async function subirFotoPanel(carpeta, nombre, file) {
+  const r = await fetch('/api/subir-foto', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ creds: getSessionCredsParams(), carpeta, nombre, tipo: file.type || 'image/jpeg' }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.subirA) throw new Error(d.error || 'no se pudo subir la foto (' + r.status + ')');
+  const up = await fetch(d.subirA, { method: 'PUT', headers: { 'Content-Type': file.type || 'image/jpeg' }, body: file });
+  if (!up.ok) throw new Error('no se pudo subir la foto (' + up.status + ')');
+  return d.url;
+}
 async function uploadProductPhoto(input) {
   const files = Array.from(input.files || []);
   const status = document.getElementById('editProdImgStatus');
@@ -11192,15 +11202,7 @@ async function uploadProductPhoto(input) {
       if (!/^image\//.test(file.type)) { status.textContent = `${file.name} no es una imagen.`; continue; }
       if (file.size > 10 * 1024 * 1024) { status.textContent = `${file.name} pesa más de 10 MB.`; continue; }
       status.textContent = `Subiendo foto ${ok + 1} de ${elegidas.length}...`;
-      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-      const path = `productos/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-      const r = await fetch(`${SUPABASE_URL}/storage/v1/object/assets/${path}`, {
-        method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': file.type || 'image/jpeg' },
-        body: file
-      });
-      if (!r.ok) throw new Error('El servidor rechazó la foto (' + r.status + ')');
-      editProdFotos.push(`${SUPABASE_URL}/storage/v1/object/public/assets/${path}`);
+      editProdFotos.push(await subirFotoPanel('productos', 'producto', file));
       ok++;
       refreshProductPhotoPreview();
     }
@@ -15521,14 +15523,7 @@ function odToggleEvidenciaId() {
 }
 async function odSubirFotoEntrega(folio, file) {
   if (!file || !/^image\//.test(file.type)) throw new Error('Elige una foto (imagen).');
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const azar = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
-  const path = `entregas/${String(folio).replace(/[^A-Za-z0-9-]/g, '')}-${azar}.${ext}`;
-  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/assets/${path}`, {
-    method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': file.type || 'image/jpeg' }, body: file
-  });
-  if (!r.ok) throw new Error('no se pudo subir la foto (' + r.status + ')');
-  return `${SUPABASE_URL}/storage/v1/object/public/assets/${path}`;
+  return subirFotoPanel('entregas', String(folio), file);
 }
 async function odGuardarEvidencia() {
   const order = currentOrderObj;
@@ -15824,16 +15819,8 @@ function cpCompararMonto() {
   if (Math.abs(dif) < 0.5) { msg.style.color = '#15803d'; msg.textContent = '✅ El monto del baucher coincide con el total del pedido (' + fmtMoney(total) + ').'; }
   else { msg.style.color = '#dc2626'; msg.textContent = `⚠️ El baucher dice ${fmtMoney(monto)} y el total del pedido es ${fmtMoney(total)} (${dif > 0 ? 'sobra' : 'faltan'} ${fmtMoney(Math.abs(dif))}).`; }
 }
-async function cpSubirComprobante(folio) {
-  const file = document.getElementById('cpComprobante').files[0];
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const azar = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
-  const path = `comprobantes/${folio}-${azar}.${ext}`;
-  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/assets/${path}`, {
-    method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': file.type || 'image/jpeg' }, body: file
-  });
-  if (!r.ok) throw new Error('no se pudo subir la foto del baucher (' + r.status + ')');
-  return `${SUPABASE_URL}/storage/v1/object/public/assets/${path}`;
+async function cpSubirComprobante() {
+  return subirFotoPanel('comprobantes', 'baucher', document.getElementById('cpComprobante').files[0]);
 }
 
 async function confirmCrearPedido(){
@@ -15860,9 +15847,7 @@ async function confirmCrearPedido(){
   const mismaDireccion = document.getElementById('cpMismaDireccionFacturacion').checked;
   const direccionEnvio = document.getElementById('cpDireccionEnvio').value.trim();
 
-  const folio = 'MAN-' + Date.now().toString().slice(-6);
   const payload = {
-    folio,
     customer_name: nombre,
     customer_email: document.getElementById('cpCorreo').value.trim() || null,
     customer_phone: document.getElementById('cpTelefono').value.trim() || null,
@@ -15875,6 +15860,7 @@ async function confirmCrearPedido(){
     shipping_carrier: document.getElementById('cpTransportadora').value,
     shipping_cost: envio,
     items: cpItems.map(i => ({ id: i.id, name: i.name, sku: i.sku || '', price: i.price, qty: i.qty })),
+    aplicar_iva: !!document.getElementById('cpAplicarIva')?.checked,
     subtotal,
     discount_amount: descuento || null,
     total,
@@ -15886,22 +15872,13 @@ async function confirmCrearPedido(){
 
   try {
     // La foto se sube primero: si falla, el pedido no se crea sin su baucher.
-    if (cpRequiereComprobante()) payload.comprobante_url = await cpSubirComprobante(folio);
-    // No se usa sbInsert() aquí: esa función pide "return=representation"
-    // (PostgREST intenta devolver la fila insertada), pero pedidos_online no
-    // tiene política de SELECT para la llave anon (solo INSERT) — sin fila
-    // que devolver, Postgres puede fallar el RETURNING de la propia
-    // sentencia de INSERT y perder el pedido completo. api/crear-pedido.js
-    // ya resolvió esto mismo con "return=minimal", que no intenta leer nada.
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/pedidos_online`, {
-      method: 'POST',
-      headers: {
-        apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        'Content-Type': 'application/json', Prefer: 'return=minimal'
-      },
-      body: JSON.stringify(payload)
-    });
-    if (!r.ok) throw new Error(`POST pedidos_online -> ${r.status}`);
+    if (cpRequiereComprobante()) payload.comprobante_url = await cpSubirComprobante();
+    // Lo guarda el servidor (api/pedido-manual.js): pide sesión, calcula el total y asigna el folio.
+    const r = await fetch('/api/pedido-manual', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ creds: getSessionCredsParams(), pedido: payload }) });
+    const guardado = await r.json().catch(() => ({}));
+    if (!r.ok || !guardado.folio) throw new Error(guardado.error || `pedido-manual -> ${r.status}`);
+    const folio = payload.folio = guardado.folio;
     // Descuenta el stock de la bodega elegida en el ledger, con el folio del
     // pedido: al cancelarlo o borrarlo (api/pedido-admin.js) se regresa.
     let stockMsg = '';
@@ -17926,14 +17903,7 @@ async function blogSubirImagen(input, destino) {
   if (!/^image\//.test(file.type) || file.size > 10 * 1024 * 1024) { msg.textContent = 'Elige una imagen de menos de 10 MB.'; return; }
   msg.textContent = 'Subiendo imagen…';
   try {
-    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-    const base = blogSlugify(document.getElementById('blogTitulo').value || file.name).slice(0, 50) || 'imagen';
-    const path = `blog/${base}-${Date.now().toString(36)}.${ext}`;
-    const r = await fetch(`${SUPABASE_URL}/storage/v1/object/assets/${path}`, {
-      method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': file.type || 'image/jpeg' }, body: file
-    });
-    if (!r.ok) throw new Error('el servidor rechazó la imagen (' + r.status + ')');
-    const url = `${SUPABASE_URL}/storage/v1/object/public/assets/${path}`;
+    const url = await subirFotoPanel('blog', blogSlugify(document.getElementById('blogTitulo').value || file.name).slice(0, 50) || 'imagen', file);
     if (destino === 'portada') { document.getElementById('blogImagen').value = url; blogVistaPortada(); }
     else {
       const alt = prompt('Describe la imagen en pocas palabras (texto alternativo para Google):', '') || '';
@@ -18188,10 +18158,10 @@ async function loadSuppliersFromAPI(){
   tbody.innerHTML = list.map(s => `
     <tr>
       <td><b>#${s.id}</b></td>
-      <td><b>${s.name}</b></td>
+      <td><b>${escapeHtml(s.name)}</b></td>
       <td>${s.contact}</td>
-      <td>${s.phone}</td>
-      <td>${s.email}</td>
+      <td>${escapeHtml(s.phone)}</td>
+      <td>${escapeHtml(s.email)}</td>
       <td><span class="pill ok">${s.status}</span></td>
     </tr>
   `).join('');
@@ -20784,15 +20754,7 @@ function previewResenaFoto(input) {
 }
 
 async function uploadResenaFoto(file) {
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const path = `resenas/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/assets/${path}`, {
-    method: 'POST',
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': file.type || 'image/jpeg' },
-    body: file
-  });
-  if (!r.ok) throw new Error('No se pudo subir la foto');
-  return `${SUPABASE_URL}/storage/v1/object/public/assets/${path}`;
+  return subirFotoPanel('resenas', 'resena', file);
 }
 
 async function saveResena() {
@@ -22309,7 +22271,7 @@ async function quoteShippingOptions(cp, estado, municipio, colonia) {
     const data = await r.json();
     if (Array.isArray(data.rates) && data.rates.length > 0) {
       return data.rates
-        .map(r => ({ carrier: r.carrier || 'Paquetería', service: r.service || '', price: Number(r.price) || 0, days: r.days || null }))
+        .map(r => ({ carrier: r.carrier || 'Paquetería', service: r.service || '', price: Number(r.price) || 0, days: r.days || null, firma: r.firma || null }))
         .filter(r => r.price > 0)
         .sort((a, b) => a.price - b.price);
     }
@@ -22992,7 +22954,9 @@ async function submitStorefrontOrderInner(){
         customer_email: email,
         customer_phone: phone,
         ...(recoger ? { pickup_branch: checkoutPickupBranch } : { address, colonia, municipio, estado, cp }),
-        shipping_cost: checkoutShippingCost,
+        // El costo lo calcula el servidor con la tarifa firmada por nuestro cotizador (lib/envio-firma.js).
+        shipping_price: checkoutShippingOptions[checkoutSelectedShippingIndex]?.price,
+        shipping_signature: checkoutShippingOptions[checkoutSelectedShippingIndex]?.firma || undefined,
         shipping_carrier: checkoutShippingCarrier || '',
         payment_method: checkoutPayMethod,
         coupon_code: checkoutCoupon ? checkoutCoupon.codigo : undefined,
@@ -23022,24 +22986,18 @@ async function submitStorefrontOrderInner(){
     return;
   }
 
-  const { folio, total, items: verifiedItems } = order;
+  const { folio, total } = order;
   trackFunnel('pedido_creado', { valor: total, datos: { folio, piezas: cart.reduce((s, i) => s + i.qty, 0), envio: checkoutShippingCost || 0 }, urgente: true });
 
   // Único método de pago: se manda directo a Mercado Pago (sin paso
   // intermedio de "gracias por tu pedido" — eso ya lo maneja
   // handleMercadoPagoReturn() cuando el cliente vuelve del pago).
   try {
-    let mpItems = verifiedItems.map(i => ({ name: i.name, qty: i.qty, price: i.price }));
-    if (checkoutShippingCost > 0) mpItems.push({ name: 'Envío (' + (checkoutShippingCarrier || 'paquetería') + ')', qty: 1, price: checkoutShippingCost });
-    // Mercado Pago no acepta renglones negativos: con cupón se cobra el
-    // pedido en un solo renglón por el total ya con descuento.
-    if (order.descuento > 0) mpItems = [{ name: `Pedido ${folio} Mi Fiestashop (con cupón ${order.cupon})`, qty: 1, price: total }];
-    else if (order.iva > 0) mpItems.push({ name: 'IVA 16%', qty: 1, price: order.iva });
-    // Con cupón e IVA va en el renglón único (total ya incluye ambos).
+    // Mercado Pago cobra el total del pedido guardado en el servidor (no se mandan precios desde aquí).
     const mpRes = await fetch('/api/mp-crear-preferencia', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folio, items: mpItems, payerEmail: email, payerName: name, siteUrl: window.location.origin }),
+      body: JSON.stringify({ folio, payerEmail: email }),
     });
     const mpData = await mpRes.json();
     if (mpData.init_point) {
@@ -23944,20 +23902,20 @@ function renderCartsTable() {
 
     return `
       <tr>
-        <td><b>${c.id}</b></td>
-        <td style="font-size:12px;">${c.date}</td>
+        <td><b>${escapeHtml(c.id)}</b></td>
+        <td style="font-size:12px;">${escapeHtml(c.date)}</td>
         <td>
-          <b>${c.customer}</b>
-          <br><span style="font-size:11px; color:var(--text-muted);">${c.email}</span>
+          <b>${escapeHtml(c.customer)}</b>
+          <br><span style="font-size:11px; color:var(--text-muted);">${escapeHtml(c.email)}</span>
         </td>
         <td style="font-size:12px;">
-          <b>${totalUnits} arts:</b> ${displaySummary}
+          <b>${totalUnits} arts:</b> ${escapeHtml(displaySummary)}
         </td>
         <td style="text-align:right; font-weight:700; color:var(--series-2);">${fmtMoney(totalAmount)}</td>
         <td style="text-align:center;">${statusPill}</td>
         <td style="text-align:center; white-space:nowrap;">
-          <button class="btn small primary" onclick="openCartDetailModal('${c.id}')"> Detalle</button>
-          <button class="btn small secondary" style="margin-left:4px;" onclick="transferCartToPOS('${c.id}')" title="Cargar en carrito del POS">POS</button>
+          <button class="btn small primary" onclick="openCartDetailModal('${escapeHtml(c.id)}')"> Detalle</button>
+          <button class="btn small secondary" style="margin-left:4px;" onclick="transferCartToPOS('${escapeHtml(c.id)}')" title="Cargar en carrito del POS">POS</button>
         </td>
       </tr>
     `;
@@ -23984,10 +23942,10 @@ function openCartDetailModal(cId) {
     <tr>
       <td>
         <div style="display:flex; align-items:center; gap:8px;">
-          <img src="${i.img}" style="width:32px; height:32px; object-fit:cover; border-radius:4px; background:var(--plane);" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1530103862676-de8c9debad1d?w=300'">
+          <img src="${escapeHtml(i.img)}" style="width:32px; height:32px; object-fit:cover; border-radius:4px; background:var(--plane);" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1530103862676-de8c9debad1d?w=300'">
           <div>
-            <b>${i.name}</b>
-            <br><span style="font-size:11px; color:var(--text-muted);">SKU: ${i.sku}</span>
+            <b>${escapeHtml(i.name)}</b>
+            <br><span style="font-size:11px; color:var(--text-muted);">SKU: ${escapeHtml(i.sku)}</span>
           </div>
         </div>
       </td>
@@ -24001,13 +23959,13 @@ function openCartDetailModal(cId) {
     <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:8px; padding:12px 16px; margin-bottom:16px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
       <div>
         <div style="font-size:11px; color:var(--text-muted);">CLIENTE / COMPRADOR</div>
-        <div style="font-size:14px; font-weight:700; color:var(--text-primary);">${cartObj.customer}</div>
-        <div style="font-size:12px; color:var(--text-secondary);">${cartObj.email}</div>
+        <div style="font-size:14px; font-weight:700; color:var(--text-primary);">${escapeHtml(cartObj.customer)}</div>
+        <div style="font-size:12px; color:var(--text-secondary);">${escapeHtml(cartObj.email)}</div>
       </div>
       <div>
         <div style="font-size:11px; color:var(--text-muted);">FECHA CREACIÓN</div>
         <div style="font-size:13px; font-weight:600; color:var(--text-primary);">${cartObj.date}</div>
-        <div style="font-size:12px;"><span class="pill ${cartObj.status === 'abandoned' ? 'bad' : 'ok'}">${cartObj.statusText}</span></div>
+        <div style="font-size:12px;"><span class="pill ${cartObj.status === 'abandoned' ? 'bad' : 'ok'}">${escapeHtml(cartObj.statusText)}</span></div>
       </div>
     </div>
 

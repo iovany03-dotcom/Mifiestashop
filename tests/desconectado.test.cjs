@@ -81,13 +81,20 @@ test('productos?ids= responde id/precio/sku desde catalogo_productos', async () 
   assert.ok(seen.some(u => u.includes('active=eq.true') && u.includes('id=in.(101,102)')));
 });
 
+// Tarifa de $99 firmada como la entrega api/skydropx-cotizar.js.
+function envio99() {
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'llave-secreta';
+  const { firmarTarifa } = require('../lib/envio-firma.js');
+  return { shipping_carrier: 'fedex - Express', shipping_price: 99, shipping_signature: firmarTarifa({ cp: '03100', carrier: 'fedex', service: 'Express', price: 99 }) };
+}
+
 test('crear-pedido: el precio sale de catalogo_productos, nunca del navegador', async () => {
   let saved = null;
   mockSupabase({
     catalogo_productos: [{ id: 101, name: 'Globo rojo', sku: 'GLB-1', price: 10, active: true }, { id: 103, name: 'Antifaz', sku: 'ANT-1', price: 5, active: false }],
     pedidos_online: (u, opts) => { saved = JSON.parse(opts.body); return []; }
   });
-  const body = { items: [{ id: 101, qty: 3, price: 0.01 }], customer_name: 'Ana', customer_email: 'ana@test.mx', customer_phone: '5555', address: 'Calle 1', colonia: 'Centro', municipio: 'BJ', estado: 'CDMX', cp: '03100', shipping_cost: 99 };
+  const body = { items: [{ id: 101, qty: 3, price: 0.01 }], customer_name: 'Ana', customer_email: 'ana@test.mx', customer_phone: '5555', address: 'Calle 1', colonia: 'Centro', municipio: 'BJ', estado: 'CDMX', cp: '03100', ...envio99() };
   const res = response();
   await require('../api/crear-pedido.js')({ method: 'POST', body }, res);
   assert.equal(res.code, 200);
@@ -105,7 +112,7 @@ test('crear-pedido: "Requiero factura" suma 16% de IVA a los productos (no al en
     catalogo_productos: [{ id: 101, name: 'Globo rojo', sku: 'GLB-1', price: 10, active: true }],
     pedidos_online: (u, opts) => { saved = JSON.parse(opts.body); return []; }
   });
-  const body = { items: [{ id: 101, qty: 3 }], customer_name: 'Ana', customer_email: 'ana@test.mx', customer_phone: '5555', address: 'Calle 1', colonia: 'Centro', municipio: 'BJ', estado: 'CDMX', cp: '03100', shipping_cost: 99, requiere_factura: true };
+  const body = { items: [{ id: 101, qty: 3 }], customer_name: 'Ana', customer_email: 'ana@test.mx', customer_phone: '5555', address: 'Calle 1', colonia: 'Centro', municipio: 'BJ', estado: 'CDMX', cp: '03100', ...envio99(), requiere_factura: true };
   const res = response();
   await require('../api/crear-pedido.js')({ method: 'POST', body }, res);
   assert.equal(res.code, 200);
@@ -123,6 +130,7 @@ test('crear-pedido: recoger en tienda no pide dirección, no cobra envío y guar
     pedidos_online: (u, opts) => { saved = JSON.parse(opts.body); return []; }
   });
   const body = { items: [{ id: 101, qty: 3 }], customer_name: 'Ana', customer_email: 'ana@test.mx', customer_phone: '5555', pickup_branch: 'queretaro', shipping_cost: 99 };
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'llave-secreta';
   const res = response();
   await require('../api/crear-pedido.js')({ method: 'POST', body }, res);
   assert.equal(res.code, 200);

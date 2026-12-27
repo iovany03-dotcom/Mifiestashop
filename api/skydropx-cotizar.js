@@ -98,6 +98,8 @@ async function resolveAddressLevels(cp, estado, municipio, colonia) {
   return resolveAreaLevels(cp);
 }
 
+const { firmarTarifa } = require('../lib/envio-firma.js');
+
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -282,6 +284,11 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    // Solo se firma la cotización con las medidas y el origen del checkout: una hecha con otras
+    // medidas (p. ej. el cotizador del panel) no sirve para pagar un pedido.
+    if (cpOrigen === '72000' && peso === 1 && largo === 30 && ancho === 25 && alto === 15) {
+      rates = rates.map(r => ({ ...r, firma: firmarTarifa({ cp: cpDestino, carrier: r.carrier, service: r.service, price: r.price }) }));
+    }
     res.status(200).json({ rates, cheapest: rates[0], quotation_id: quotationId });
   } catch (err) {
     res.status(200).json({ fallback: true, rates: [], error: err.message });
