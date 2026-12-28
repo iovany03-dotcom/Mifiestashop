@@ -85,3 +85,8 @@ Registro de lo esencial: qué se hizo, por qué, y qué queda pendiente. Lo más
 5. Fotos de la galería de XV años: miden 736 px de ancho; con originales más grandes se verían mejor en el visor.
 6. Las páginas de boda y batucada siguen recortando la foto del hero (solo se corrigió XV años y mayoreo).
 7. "Acceso Administrativo" sigue como enlace de texto en el pie de página de la tienda.
+
+## 28 dic 2026 · SEO: páginas repetidas y productos en lugares 4 a 10
+- 54 páginas CMS casi idénticas mandan (301) a una por tema y ciudad: `scripts/consolidar-paginas.cjs` (quitar el id y correr `node scripts/build-cms.cjs` para deshacer).
+- Middleware: la descripción para Google lleva el precio de hoy (y quita los viejos) y la ficha liga a 10 productos parecidos.
+- 161 títulos según las búsquedas reales y 30 fichas con preguntas frecuentes. Copia de lo anterior en `seo_respaldo_contenido` (motivo "Antes de mejorar productos en lugares 4 a 10 (2026-12-28)").

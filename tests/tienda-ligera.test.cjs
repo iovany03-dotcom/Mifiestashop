@@ -100,3 +100,18 @@ test('producto: la descripción para Google empieza con el precio de hoy y la fi
     assert.ok(lista.indexOf('/fiesta-mexicana/83335-corbata-neon.html') < lista.indexOf('/fiesta-mexicana/90000-sombrero-de-palma.html'));
   } finally { global.fetch = prev; }
 });
+
+test('producto: un precio viejo guardado en la descripción para Google se cambia por el de hoy', async () => {
+  const prev = global.fetch;
+  try {
+    mockFetch();
+    const mw = await cargarMiddleware();
+    const ver = async texto => {
+      PRODUCTO.meta_description = texto;
+      const html = await (await mw(new Request('https://www.mifiestashop.com/fiesta-mexicana/83334-corbata-tricolor-8625553470916.html'))).text();
+      return /id="metaDescription"[^>]*content="([^"]*)"/.exec(html)[1];
+    };
+    assert.equal(await ver('Corbata de plástico. $5 la pieza y $4.50 desde 12. Envío a todo México.'), '$9 y $7 desde 12 piezas. Corbata de plástico. Envío a todo México.');
+    assert.equal(await ver('Corbata de plástico. $9 la pieza y $7 desde 12.'), 'Corbata de plástico. $9 la pieza y $7 desde 12.');
+  } finally { global.fetch = prev; PRODUCTO.meta_description = null; }
+});

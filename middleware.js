@@ -164,7 +164,7 @@ async function resolveProduct(id) {
   const [migr, stockFilas, hermanos] = await Promise.all([
     sb(`productos_migrados?id=eq.${id}&select=name,sku,description,images`),
     sb(`rpc/stock_publico?p_ids=%7B${id}%7D`), // base + movimientos del kardex
-    cat && cat.active && p.category_id > 2 ? sb(`catalogo_productos?category_id=eq.${p.category_id}&active=eq.true&id=neq.${id}&or=(${filtroParecidos(p)})&select=id,name,price,link_rewrite,barcode&limit=60`) : []
+    cat && cat.link_rewrite ? sb(`catalogo_productos?category_id=eq.${p.category_id}&active=eq.true&id=neq.${id}&or=(${filtroParecidos(p)})&select=id,name,price,link_rewrite,barcode&limit=80`) : []
   ]);
   const existencias = Array.isArray(stockFilas) && stockFilas.length ? stockFilas.reduce((t, f) => t + (Number(f.cantidad) || 0), 0) : null;
   const m = migr && migr[0];
@@ -201,9 +201,15 @@ async function resolveProduct(id) {
 
 const pesos = n => `$${Number(n).toFixed(2).replace(/\.00$/, '')}`;
 // Descripción que muestra Google: el precio de HOY al principio (sale del catálogo, nunca se queda viejo).
-// Si el texto guardado ya trae un precio, se deja como está.
+// Si el texto guardado ya trae los precios actuales se deja igual; si trae uno viejo, se quita esa frase.
 function conPrecio(texto, precio, mayoreo) {
-  if (!(Number(precio) > 0) || texto.includes('$')) return texto;
+  if (!(Number(precio) > 0)) return texto;
+  if (texto.includes('$')) {
+    const vigentes = [Number(precio), mayoreo ? mayoreo.precio : null, ENVIO_GRATIS_DESDE];
+    const citados = (texto.match(/\$\s?[\d,]+(?:\.\d+)?/g) || []).map(x => Number(x.replace(/[$,\s]/g, '')));
+    if (citados.includes(Number(precio)) && citados.every(n => vigentes.includes(n))) return texto;
+    texto = texto.split(/(?<=[.!?])\s+/).filter(f => !f.includes('$')).join(' ');
+  }
   const inicio = mayoreo ? `${pesos(precio)} y ${pesos(mayoreo.precio)} desde ${mayoreo.desde} piezas. ` : `${pesos(precio)}. `;
   const total = inicio + texto;
   if (total.length <= 160) return total;
@@ -216,7 +222,7 @@ function conPrecio(texto, precio, mayoreo) {
 // alta cerca de este (la consulta trae pocos renglones: se hace en cada visita).
 function filtroParecidos(p) {
   const w = (String(p.name || '').match(/[a-zñáéíóúü]{4,}/i) || [])[0];
-  const cerca = `and(id.gte.${Number(p.id) - 60},id.lte.${Number(p.id) + 60})`;
+  const cerca = `and(id.gte.${Number(p.id) - 1000},id.lte.${Number(p.id) + 1000})`;
   return w ? `name.ilike.*${encodeURIComponent(w)}*,${cerca}` : cerca;
 }
 
