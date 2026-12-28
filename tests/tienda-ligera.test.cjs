@@ -29,6 +29,7 @@ function mockFetch() {
     const u = decodeURIComponent(String(url));
     const json = d => new Response(JSON.stringify(d), { status: 200, headers: { 'content-type': 'application/json' } });
     if (u.includes('/catalogo_productos?id=eq.')) return json([PRODUCTO]);
+    if (u.includes('&or=(')) return json([{ id: 90000, name: 'Sombrero de palma', price: 30, link_rewrite: 'sombrero-de-palma', barcode: '' }, { id: 83335, name: 'Corbata neón', price: 4, link_rewrite: 'corbata-neon', barcode: '' }]);
     if (u.includes('/catalogo_productos?category_id=eq.')) return json([{ id: 83334, name: 'Corbata tricolor', price: 9, link_rewrite: 'corbata-tricolor', barcode: '8625553470916' }]);
     if (u.includes('/ps_categorias?id=eq.')) return json([{ id: 271, name: 'Fiesta Mexicana', link_rewrite: 'fiesta-mexicana', active: true, description: '<p>Todo para tu fiesta mexicana.</p>', faq: [{ pregunta: '¿Venden al mayoreo?', respuesta: 'Sí, <b>hay</b> precio de mayoreo.' }] }]);
     if (u.includes('/productos_migrados')) return json([]);
@@ -84,4 +85,18 @@ test('inicio, producto y categoría salen ligeros, con un solo H1 y el código a
 test('el panel (/admin) sigue con todo: index.html completo', () => {
   assert.ok(INDEX.includes('id="adminDashboardWrapper"'));
   assert.ok(INDEX.includes('id="traspasoModal"'));
+});
+
+test('producto: la descripción para Google empieza con el precio de hoy y la ficha liga a productos parecidos', async () => {
+  const prev = global.fetch;
+  try {
+    mockFetch();
+    const mw = await cargarMiddleware();
+    const html = await (await mw(new Request('https://www.mifiestashop.com/fiesta-mexicana/83334-corbata-tricolor-8625553470916.html'))).text();
+    const desc = /id="metaDescription"[^>]*content="([^"]*)"/.exec(html)[1];
+    assert.match(desc, /^\$9 y \$7 desde 12 piezas\. /);
+    assert.ok(desc.length <= 160);
+    const lista = /<nav class="ssr-relacionados"[\s\S]*?<\/nav>/.exec(html)[0];
+    assert.ok(lista.indexOf('/fiesta-mexicana/83335-corbata-neon.html') < lista.indexOf('/fiesta-mexicana/90000-sombrero-de-palma.html'));
+  } finally { global.fetch = prev; }
 });

@@ -17,6 +17,7 @@ const { esc } = require('./cms-content.cjs');
 
 const HUB_ID = 324;
 const CONSOLIDAR = {
+  ...require('./consolidar-paginas.cjs').CONSOLIDAR_GENERAL, // las demás ciudades y temas
   // Tienda / artículos para fiesta en Puebla (genéricas) -> hub
   286: 324, 322: 324, 323: 324, 325: 324, 326: 324, 327: 324, 328: 324, 361: 324, 362: 324,
   381: 324, 395: 324, 396: 324, 397: 324, 399: 324, 402: 324,

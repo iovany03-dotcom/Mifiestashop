@@ -348,7 +348,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/376-tienda-de-articulos-de-fiesta-cdmx"
   },
   {
     "id": 286,
@@ -403,7 +404,8 @@
         ],
         "verifiedStorePage": 281
       }
-    }
+    },
+    "redirectTo": "/content/320-todo-para-fiestas-queretaro"
   },
   {
     "id": 288,
@@ -430,7 +432,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 289,
@@ -483,7 +486,8 @@
     "categoryName": "PUBLICIDAD FACEBOOK",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/351-articulos-para-fiesta-mayoreo-mexico"
   },
   {
     "id": 292,
@@ -509,7 +513,8 @@
     "categoryName": "PUBLICIDAD FACEBOOK",
     "sourceStatus": 200,
     "sourceWasEmpty": true,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 294,
@@ -589,7 +594,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/297-venta-de-articulos-neon-para-fiestas"
   },
   {
     "id": 299,
@@ -616,7 +622,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/410-venta-de-articulos-neon-para-fiestas-cdmx"
   },
   {
     "id": 300,
@@ -670,7 +677,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/410-venta-de-articulos-neon-para-fiestas-cdmx"
   },
   {
     "id": 302,
@@ -807,7 +815,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/410-venta-de-articulos-neon-para-fiestas-cdmx"
   },
   {
     "id": 307,
@@ -834,7 +843,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 308,
@@ -861,7 +871,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 309,
@@ -942,7 +953,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 312,
@@ -1024,7 +1036,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/332-sombreros-locos-para-fiestas-cdmx"
   },
   {
     "id": 315,
@@ -1078,7 +1091,8 @@
         ],
         "verifiedStorePage": 281
       }
-    }
+    },
+    "redirectTo": "/content/320-todo-para-fiestas-queretaro"
   },
   {
     "id": 317,
@@ -1132,7 +1146,8 @@
         ],
         "verifiedStorePage": 281
       }
-    }
+    },
+    "redirectTo": "/content/320-todo-para-fiestas-queretaro"
   },
   {
     "id": 319,
@@ -1159,7 +1174,8 @@
         ],
         "verifiedStorePage": 281
       }
-    }
+    },
+    "redirectTo": "/content/320-todo-para-fiestas-queretaro"
   },
   {
     "id": 320,
@@ -1213,7 +1229,8 @@
         ],
         "verifiedStorePage": 281
       }
-    }
+    },
+    "redirectTo": "/content/320-todo-para-fiestas-queretaro"
   },
   {
     "id": 322,
@@ -1422,7 +1439,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/351-articulos-para-fiesta-mayoreo-mexico"
   },
   {
     "id": 330,
@@ -1435,7 +1453,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/351-articulos-para-fiesta-mayoreo-mexico"
   },
   {
     "id": 331,
@@ -1462,7 +1481,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 332,
@@ -1502,7 +1522,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/374-sombreros-de-goma-espuma"
   },
   {
     "id": 334,
@@ -1515,7 +1536,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/374-sombreros-de-goma-espuma"
   },
   {
     "id": 335,
@@ -1528,7 +1550,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/374-sombreros-de-goma-espuma"
   },
   {
     "id": 336,
@@ -1541,7 +1564,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/373-sombreros-locos-de-cumpleanos"
   },
   {
     "id": 337,
@@ -1554,7 +1578,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/374-sombreros-de-goma-espuma"
   },
   {
     "id": 338,
@@ -1567,7 +1592,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/374-sombreros-de-goma-espuma"
   },
   {
     "id": 339,
@@ -1621,7 +1647,8 @@
         ],
         "verifiedStorePage": 280
       }
-    }
+    },
+    "redirectTo": "/content/339-articulos-neon-para-fiestas-atizapan"
   },
   {
     "id": 341,
@@ -1648,7 +1675,8 @@
         ],
         "verifiedStorePage": 280
       }
-    }
+    },
+    "redirectTo": "/content/339-articulos-neon-para-fiestas-atizapan"
   },
   {
     "id": 342,
@@ -1675,7 +1703,8 @@
         ],
         "verifiedStorePage": 280
       }
-    }
+    },
+    "redirectTo": "/content/280-articulos-para-boda-en-atizapan"
   },
   {
     "id": 343,
@@ -1702,7 +1731,8 @@
         ],
         "verifiedStorePage": 280
       }
-    }
+    },
+    "redirectTo": "/content/339-articulos-neon-para-fiestas-atizapan"
   },
   {
     "id": 344,
@@ -1729,7 +1759,8 @@
         ],
         "verifiedStorePage": 280
       }
-    }
+    },
+    "redirectTo": "/content/284-articulos-para-batucada-en-atizapan"
   },
   {
     "id": 345,
@@ -1756,7 +1787,8 @@
         ],
         "verifiedStorePage": 280
       }
-    }
+    },
+    "redirectTo": "/content/284-articulos-para-batucada-en-atizapan"
   },
   {
     "id": 346,
@@ -1783,7 +1815,8 @@
         ],
         "verifiedStorePage": 280
       }
-    }
+    },
+    "redirectTo": "/content/339-articulos-neon-para-fiestas-atizapan"
   },
   {
     "id": 347,
@@ -1864,7 +1897,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/290-articulos-para-batucada"
   },
   {
     "id": 350,
@@ -1877,7 +1911,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/297-venta-de-articulos-neon-para-fiestas"
   },
   {
     "id": 351,
@@ -1903,7 +1938,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/351-articulos-para-fiesta-mayoreo-mexico"
   },
   {
     "id": 353,
@@ -1929,7 +1965,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": true,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/351-articulos-para-fiesta-mayoreo-mexico"
   },
   {
     "id": 355,
@@ -1956,7 +1993,8 @@
         ],
         "verifiedStorePage": 281
       }
-    }
+    },
+    "redirectTo": "/content/320-todo-para-fiestas-queretaro"
   },
   {
     "id": 356,
@@ -2039,7 +2077,8 @@
         ],
         "verifiedStorePage": 281
       }
-    }
+    },
+    "redirectTo": "/content/320-todo-para-fiestas-queretaro"
   },
   {
     "id": 359,
@@ -2164,7 +2203,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/297-venta-de-articulos-neon-para-fiestas"
   },
   {
     "id": 364,
@@ -2177,7 +2217,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/297-venta-de-articulos-neon-para-fiestas"
   },
   {
     "id": 365,
@@ -2203,7 +2244,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/290-articulos-para-batucada"
   },
   {
     "id": 367,
@@ -2216,7 +2258,8 @@
     "categoryName": "PUBLICIDAD FACEBOOK",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/290-articulos-para-batucada"
   },
   {
     "id": 368,
@@ -2242,7 +2285,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/290-articulos-para-batucada"
   },
   {
     "id": 370,
@@ -2255,7 +2299,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": true,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/290-articulos-para-batucada"
   },
   {
     "id": 371,
@@ -2268,7 +2313,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/290-articulos-para-batucada"
   },
   {
     "id": 372,
@@ -2281,7 +2327,8 @@
     "categoryName": "PUBLICIDAD GOOGLE ADS",
     "sourceStatus": 200,
     "sourceWasEmpty": false,
-    "location": null
+    "location": null,
+    "redirectTo": "/content/310-accesorios-para-batucada-boda-cdmx"
   },
   {
     "id": 373,
@@ -2334,7 +2381,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/376-tienda-de-articulos-de-fiesta-cdmx"
   },
   {
     "id": 376,
@@ -2388,7 +2436,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/376-tienda-de-articulos-de-fiesta-cdmx"
   },
   {
     "id": 378,
@@ -2415,7 +2464,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/376-tienda-de-articulos-de-fiesta-cdmx"
   },
   {
     "id": 379,
@@ -2442,7 +2492,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/376-tienda-de-articulos-de-fiesta-cdmx"
   },
   {
     "id": 380,
@@ -2469,7 +2520,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/410-venta-de-articulos-neon-para-fiestas-cdmx"
   },
   {
     "id": 381,
@@ -2524,7 +2576,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/376-tienda-de-articulos-de-fiesta-cdmx"
   },
   {
     "id": 383,
@@ -2732,7 +2785,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 391,
@@ -2759,7 +2813,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 392,
@@ -2786,7 +2841,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 393,
@@ -2813,7 +2869,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 394,
@@ -2840,7 +2897,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/309-accesorios-para-batucadas-cdmx"
   },
   {
     "id": 395,
@@ -3243,7 +3301,8 @@
         ],
         "verifiedStorePage": 279
       }
-    }
+    },
+    "redirectTo": "/content/310-accesorios-para-batucada-boda-cdmx"
   },
   {
     "id": 410,

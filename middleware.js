@@ -161,9 +161,10 @@ async function resolveProduct(id) {
     return { redirect: cat && cat.active && cat.link_rewrite ? `/${cat.id}-${cat.link_rewrite}` : CATALOGO_RAIZ };
   }
   const canonicalPath = productoPath(p.id, p.link_rewrite, p.barcode, cat && cat.link_rewrite);
-  const [migr, stockFilas] = await Promise.all([
+  const [migr, stockFilas, hermanos] = await Promise.all([
     sb(`productos_migrados?id=eq.${id}&select=name,sku,description,images`),
-    sb(`rpc/stock_publico?p_ids=%7B${id}%7D`) // base + movimientos del kardex
+    sb(`rpc/stock_publico?p_ids=%7B${id}%7D`), // base + movimientos del kardex
+    cat && cat.active && p.category_id > 2 ? sb(`catalogo_productos?category_id=eq.${p.category_id}&active=eq.true&id=neq.${id}&or=(${filtroParecidos(p)})&select=id,name,price,link_rewrite,barcode&limit=60`) : []
   ]);
   const existencias = Array.isArray(stockFilas) && stockFilas.length ? stockFilas.reduce((t, f) => t + (Number(f.cantidad) || 0), 0) : null;
   const m = migr && migr[0];
@@ -173,8 +174,9 @@ async function resolveProduct(id) {
   const catImgs = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
   const migImgs = m && Array.isArray(m.images) ? m.images.filter(Boolean) : [];
   const images = migImgs.length > catImgs.length ? migImgs : catImgs;
-  const desc = (stripHtml(p.meta_description) || stripHtml(m && m.description) || stripHtml(p.description_short) || stripHtml(p.description)
-    || `Compra ${name} al mayoreo y menudeo en Mi Fiestashop. Envío a todo México.`).slice(0, 160);
+  const mayoreo = Number(p.price_mayoreo) > 0 && Number(p.price_mayoreo) < Number(p.price) && p.price_mayoreo_desde_unidades > 1 ? { precio: Number(p.price_mayoreo), desde: p.price_mayoreo_desde_unidades } : null;
+  const desc = conPrecio(stripHtml(p.meta_description) || stripHtml(m && m.description) || stripHtml(p.description_short) || stripHtml(p.description)
+    || `Compra ${name} al mayoreo y menudeo en Mi Fiestashop. Envío a todo México.`, p.price, mayoreo).slice(0, 160);
   return {
     exists: true,
     canonicalPath,
@@ -184,7 +186,8 @@ async function resolveProduct(id) {
       image: images[0] || null,
       ssr: {
         tipo: 'producto', name, price: Number(p.price) || 0, images,
-        mayoreo: Number(p.price_mayoreo) > 0 && Number(p.price_mayoreo) < Number(p.price) && p.price_mayoreo_desde_unidades > 1 ? { precio: Number(p.price_mayoreo), desde: p.price_mayoreo_desde_unidades } : null,
+        mayoreo,
+        relacionados: parecidos(p, name, hermanos).map(x => ({ name: x.name, price: Number(x.price) || 0, path: productoPath(x.id, x.link_rewrite, x.barcode, cat.link_rewrite) })),
         descripcion: (m && m.description) || p.description || p.description_short || '',
         categoria: cat && cat.active && cat.link_rewrite ? { name: cat.name, path: `/${cat.id}-${cat.link_rewrite}` } : null
       },
@@ -194,6 +197,37 @@ async function resolveProduct(id) {
       })
     }
   };
+}
+
+const pesos = n => `$${Number(n).toFixed(2).replace(/\.00$/, '')}`;
+// Descripción que muestra Google: el precio de HOY al principio (sale del catálogo, nunca se queda viejo).
+// Si el texto guardado ya trae un precio, se deja como está.
+function conPrecio(texto, precio, mayoreo) {
+  if (!(Number(precio) > 0) || texto.includes('$')) return texto;
+  const inicio = mayoreo ? `${pesos(precio)} y ${pesos(mayoreo.precio)} desde ${mayoreo.desde} piezas. ` : `${pesos(precio)}. `;
+  const total = inicio + texto;
+  if (total.length <= 160) return total;
+  // Corta en la última frase completa que quepa; si no hay, en la última palabra.
+  const corte = total.slice(0, 160), punto = corte.search(/[.!?](?=[^.!?]*$)/);
+  return punto > inicio.length + 50 ? corte.slice(0, punto + 1) : `${corte.slice(0, 157).replace(/\s+\S*$/, '')}…`;
+}
+
+// Candidatos: los que comparten la primera palabra del nombre ("globo", "sombrero"…) o fueron dados de
+// alta cerca de este (la consulta trae pocos renglones: se hace en cada visita).
+function filtroParecidos(p) {
+  const w = (String(p.name || '').match(/[a-zñáéíóúü]{4,}/i) || [])[0];
+  const cerca = `and(id.gte.${Number(p.id) - 60},id.lte.${Number(p.id) + 60})`;
+  return w ? `name.ilike.*${encodeURIComponent(w)}*,${cerca}` : cerca;
+}
+
+// Productos de la misma categoría con más palabras en común en el nombre (y luego los de id más
+// cercano): ligas entre productos para que Google llegue a todos y entienda de qué trata cada uno.
+function parecidos(p, name, hermanos) {
+  const palabras = t => new Set(String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 3));
+  const mias = palabras(name);
+  return (Array.isArray(hermanos) ? hermanos : []).filter(x => x && x.name && x.link_rewrite)
+    .map(x => ({ x, comunes: [...palabras(x.name)].filter(w => mias.has(w)).length, lejos: Math.abs(x.id - p.id) }))
+    .sort((a, b) => b.comunes - a.comunes || a.lejos - b.lejos).slice(0, 10).map(o => o.x);
 }
 
 // Categoría por id. Las categorías raíz de la instalación compartida
@@ -378,7 +412,8 @@ function fichaProducto(ssr) {
 <div>${fotos}</div>
 ${ssr.price > 0 ? `<p style="font-size:1.5rem; font-weight:800; color:#2e1065; margin:12px 0 4px;">${dinero(ssr.price)} MXN</p>` : ''}
 ${ssr.mayoreo ? `<p style="margin:0 0 10px;">Mayoreo: ${dinero(ssr.mayoreo.precio)} c/u desde ${ssr.mayoreo.desde} piezas</p>` : ''}
-<div class="ssr-descripcion">${htmlSeguro(ssr.descripcion)}</div></article>`;
+<div class="ssr-descripcion">${htmlSeguro(ssr.descripcion)}</div></article>
+${ssr.relacionados && ssr.relacionados.length ? `<nav class="ssr-relacionados" aria-label="Productos parecidos"><h3 style="margin:26px 0 14px; font-size:1.15rem; color:#2e1065;">También te puede interesar</h3><ul>${ssr.relacionados.map(r => `<li><a href="${escapeAttr(r.path)}">${escapeAttr(r.name)}</a>${r.price > 0 ? ` — ${dinero(r.price)}` : ''}</li>`).join('')}</ul></nav>` : ''}`;
 }
 
 function introCategoria(ssr) {
