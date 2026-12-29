@@ -98,3 +98,20 @@ test('subir-foto y pedido-manual piden sesión; validan carpeta, tipo, cantidade
   assert.ok(manual.limpiar({ ...p, items: [{ id: 1, price: 100, qty: -2 }] }, 'x').error);
   assert.ok(manual.limpiar({ ...p, shipping_cost: -5 }, 'x').error);
 });
+
+test('crear-pedido: cobra el mayoreo desde las piezas mínimas y solo si es más barato', async () => {
+  const pedir = async (items, extra) => { const guardados = []; const res = response();
+    await con(async (u, o = {}) => {
+      if (String(u).includes('catalogo_productos')) return ok([{ id: 101, name: 'Globo', sku: 'G', price: 10, active: true, ...extra }]);
+      if (String(u).includes('pedidos_online')) { guardados.push(JSON.parse(o.body)); return { ok: true, status: 201, json: async () => null, text: async () => '' }; }
+      return ok([]);
+    }, () => require('../api/crear-pedido.js')({ method: 'POST', body: { ...base, pickup_branch: undefined, shipping_carrier: 'Envío estándar', items } }, res));
+    assert.equal(res.code, 200); assert.equal(guardados[0].items[0].price * guardados[0].items.reduce((s, i) => s + i.qty, 0), res.data.subtotal);
+    return res.data.subtotal; };
+  const may = { price_mayoreo: 8, price_mayoreo_desde_unidades: 3 };
+  assert.equal(await pedir([{ id: 101, qty: 2 }], may), 20);
+  assert.equal(await pedir([{ id: 101, qty: 3 }], may), 24);
+  assert.equal(await pedir([{ id: 101, qty: 1 }, { id: 101, qty: 2 }], may), 24);
+  assert.equal(await pedir([{ id: 101, qty: 5 }], { ...may, price_mayoreo_desde_unidades: 1 }), 50);
+  assert.equal(await pedir([{ id: 101, qty: 5 }], { ...may, price_mayoreo: 12 }), 50);
+});

@@ -4,7 +4,7 @@
 // catalogo_productos (igual que el checkout público real — nunca se confía
 // en el precio que mande quien llama a la API).
 const { authenticateApiRequest, sendApiError } = require('../../../lib/api-auth.js');
-const { fetchPreciosActivos } = require('../../../lib/catalogo-supabase.js');
+const { fetchPreciosActivos, precioPorCantidad, piezasPorProducto } = require('../../../lib/catalogo-supabase.js');
 
 const SUPABASE_URL = 'https://iuoirslxjcyarvmrqyjd.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1b2lyc2x4amN5YXJ2bXJxeWpkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTg3OTUsImV4cCI6MjEwNDY3NDc5NX0.xX4w3DbmPuTenwpZcotLRH_O3YAdRrBdz4gTWviJs5k';
@@ -78,10 +78,11 @@ module.exports = async function handler(req, res) {
       // consultar en el catálogo, nunca se confía en el que mande quien
       // llama a la API.
       const precios = await fetchPreciosActivos(cleanItems.map(it => it.id));
+      const piezas = piezasPorProducto(cleanItems);
       const resolved = cleanItems.map(it => {
         const row = precios[String(it.id)];
         if (!row) return null;
-        return { id: it.id, qty: it.qty, name: row.name || `Producto #${it.id}`, sku: row.sku || `PS-${it.id}`, price: Number(row.price) || 0 };
+        return { id: it.id, qty: it.qty, name: row.name || `Producto #${it.id}`, sku: row.sku || `PS-${it.id}`, price: precioPorCantidad(row, piezas[it.id]) };
       });
       if (resolved.some(r => r === null)) {
         return sendApiError(res, 422, 'Uno o más productos ya no están disponibles.', 'product_unavailable');

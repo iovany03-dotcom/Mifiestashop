@@ -21,7 +21,7 @@
 // }
 // -> { folio, subtotal, descuento, total, items: [{id,name,sku,price,qty}] }
 
-const { fetchPreciosActivos } = require('../lib/catalogo-supabase.js');
+const { fetchPreciosActivos, precioPorCantidad, piezasPorProducto } = require('../lib/catalogo-supabase.js');
 const { validarCupon, normalizarCodigo } = require('../lib/cupones.js');
 const { costoEnvio } = require('../lib/envio-firma.js');
 const crypto = require('node:crypto');
@@ -94,10 +94,11 @@ module.exports = async function handler(req, res) {
     // Precio y nombre REALES de cada producto activo (catalogo_productos) —
     // el precio que haya mandado el navegador se descarta.
     const precios = await fetchPreciosActivos(cleanItems.map(it => it.id));
+    const piezas = piezasPorProducto(cleanItems);
     const resolved = cleanItems.map(it => {
       const row = precios[String(it.id)];
       if (!row) return null;
-      return { id: it.id, qty: it.qty, name: row.name || `Producto #${it.id}`, sku: row.sku || `PS-${it.id}`, price: Number(row.price) || 0 };
+      return { id: it.id, qty: it.qty, name: row.name || `Producto #${it.id}`, sku: row.sku || `PS-${it.id}`, price: precioPorCantidad(row, piezas[it.id]) };
     });
 
     if (resolved.some(r => r === null)) {

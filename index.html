@@ -8764,6 +8764,11 @@ function wholesaleNoteHTML(p, compact){
 // la cantidad. basePrice guarda el precio de menudeo original para poder
 // volver a él si la cantidad baja otra vez del umbral de mayoreo.
 function applyWholesalePricing(item) {
+  // Carrito recuperado, pedido repetido o "Mi cuenta": el artículo llega sin su mayoreo; se toma del catálogo.
+  if (item.priceMayoreoDesdeUnidades === undefined) {
+    const p = liveProducts.find(x => String(x.id) === String(item.id));
+    if (p) { item.basePrice = p.price; item.priceMayoreo = p.priceMayoreo; item.priceMayoreoDesdeUnidades = p.priceMayoreoDesdeUnidades; }
+  }
   if (!Number.isFinite(item.basePrice)) item.basePrice = item.price;
   // Punto de venta: casilla "Sin mayoreo" de la línea (posSinMayoreo) -> precio de menudeo aunque lleve las piezas.
   if (item.sinMayoreo) { item.price = item.basePrice; return; }
@@ -8773,9 +8778,26 @@ function applyWholesalePricing(item) {
   // volumen (ver wholesaleNoteHTML) — sin esto, un precio pensado solo
   // para clientes de mayoreo/distribuidores se le cobraba de menos a
   // cualquier cliente general (tienda pública o POS) desde la 1a pieza.
-  item.price = (threshold > 1 && Number.isFinite(wholesalePrice) && wholesalePrice > 0 && item.qty - Math.min(item.qty, Number(item.regaloQty) || 0) >= threshold)
+  item.price = (threshold > 1 && Number.isFinite(wholesalePrice) && wholesalePrice > 0 && wholesalePrice < item.basePrice && item.qty - Math.min(item.qty, Number(item.regaloQty) || 0) >= threshold)
     ? wholesalePrice
     : item.basePrice;
+}
+
+// Tienda pública: el carrito guardado en el navegador puede traer precios viejos o sin mayoreo. Al terminar
+// de cargar el catálogo se pone al día, para que muestre lo mismo que cobra api/crear-pedido.js.
+function refrescarPreciosCarrito() {
+  if (window.location.pathname.startsWith('/admin') || !cart.length || !liveProducts.length) return;
+  const porId = new Map(liveProducts.map(p => [String(p.id), p]));
+  cart.forEach(i => {
+    const p = porId.get(String(i.id));
+    if (!p) return;
+    i.basePrice = p.price; i.priceMayoreo = p.priceMayoreo; i.priceMayoreoDesdeUnidades = p.priceMayoreoDesdeUnidades;
+    applyWholesalePricing(i);
+  });
+  saveCartToStorage();
+  updateStoreCartBadge();
+  if (document.getElementById('storefrontCartBody')) renderStorefrontCartBody();
+  renderCheckoutSummary();
 }
 
 // ¿Este producto está marcado "Como regalo" en el editor? La marca vive en el catálogo del panel
@@ -11045,6 +11067,7 @@ async function cargarCatalogoProductos(){
   catalogLoadError = !loaded || liveProducts.length === 0;
 
   productsFirstLoadDone = true;
+  refrescarPreciosCarrito();
   renderDynamicCatPills();
   renderProducts('all');
   renderCatalogTable('all');
@@ -22110,11 +22133,12 @@ window.addEventListener('popstate', () => {
 });
 
 // ================= CART / CHECKOUT (Public Storefront) =================
+// == a propósito: el id del catálogo es texto y el onclick lo manda como número.
 function updateStorefrontCartQty(id, delta){
-  const item = cart.find(i => i.id === id);
+  const item = cart.find(i => i.id == id);
   if (item) {
     item.qty += delta;
-    if (item.qty <= 0) cart = cart.filter(i => i.id !== id);
+    if (item.qty <= 0) cart = cart.filter(i => i.id != id);
     else applyWholesalePricing(item);
   }
   saveCartToStorage();
@@ -22127,11 +22151,11 @@ function updateStorefrontCartQty(id, delta){
 // 0 o vacío quita el artículo; el máximo por renglón es 999, el mismo tope
 // que valida api/crear-pedido.js.
 function setStorefrontCartQty(id, value){
-  const item = cart.find(i => i.id === id);
+  const item = cart.find(i => i.id == id);
   if (!item) return;
   const qty = parseInt(value, 10);
   if (!Number.isFinite(qty) || qty <= 0) {
-    cart = cart.filter(i => i.id !== id);
+    cart = cart.filter(i => i.id != id);
   } else {
     item.qty = Math.min(qty, 999);
     applyWholesalePricing(item);
@@ -22166,7 +22190,7 @@ function freeShippingProgressHTML(subtotal){
 }
 
 function removeStorefrontCartItem(id){
-  cart = cart.filter(i => i.id !== id);
+  cart = cart.filter(i => i.id != id);
   saveCartToStorage();
   scheduleCartSave();
   updateStoreCartBadge();
