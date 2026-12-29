@@ -51,8 +51,8 @@ module.exports = async function handler(req, res) {
       const images = Array.isArray(r.images) && r.images.length ? r.images : (m && Array.isArray(m.images) && m.images.length ? m.images : null);
       return {
         id: Number(r.id),
-        sku: m ? m.sku : (r.sku || undefined),
-        name: m ? m.name : (r.name || 'Producto'),
+        sku: (m && m.sku) || r.sku || undefined,
+        name: (m && m.name) || r.name || 'Producto',
         description: m && m.description ? m.description : (r.description_short || undefined),
         price: Number(r.price) || 0,
         category_id: Number(r.category_id) || undefined,

@@ -50,8 +50,8 @@ module.exports = async function handler(req, res) {
       res.status(200).json({
         data: {
           id: Number(p.id),
-          sku: m ? m.sku : (p.sku || undefined),
-          name: m ? m.name : (p.name || 'Producto'),
+          sku: (m && m.sku) || p.sku || undefined,
+          name: (m && m.name) || p.name || 'Producto',
           description: m && m.description ? m.description : String(p.description || '').replace(/<[^>]*>/g, '').trim() || undefined,
           price: Number(p.price) || 0,
           weight: Number(p.weight) || undefined,
@@ -108,7 +108,7 @@ module.exports = async function handler(req, res) {
         name: update.name !== undefined ? update.name : (existing?.name || product.name || 'Producto'),
         description: update.description !== undefined ? update.description : (existing?.description || null),
         category_label: update.category_label !== undefined ? update.category_label : (existing?.category_label || null),
-        images: update.images !== undefined ? update.images : (existing?.images || null)
+        images: update.images !== undefined ? update.images : (existing?.images || [])
       };
 
       const upsertR = await fetch(`${SUPABASE_URL}/rest/v1/productos_migrados?on_conflict=id`, {
