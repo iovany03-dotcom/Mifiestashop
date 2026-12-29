@@ -1855,6 +1855,11 @@
   ],
   "redirects": [
     {
+      "source": "/306-articulos-de-xv-anos",
+      "destination": "/307-xv-anos",
+      "permanent": true
+    },
+    {
       "source": "/content/285-articulos-para-fiesta-organizadores-eventos-cdmx",
       "destination": "/content/376-tienda-de-articulos-de-fiesta-cdmx",
       "permanent": true
