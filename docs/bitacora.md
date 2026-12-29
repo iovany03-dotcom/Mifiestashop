@@ -90,3 +90,8 @@ Registro de lo esencial: qué se hizo, por qué, y qué queda pendiente. Lo más
 - 54 páginas CMS casi idénticas mandan (301) a una por tema y ciudad: `scripts/consolidar-paginas.cjs` (quitar el id y correr `node scripts/build-cms.cjs` para deshacer).
 - Middleware: la descripción para Google lleva el precio de hoy (y quita los viejos) y la ficha liga a 10 productos parecidos.
 - 161 títulos según las búsquedas reales y 30 fichas con preguntas frecuentes. Copia de lo anterior en `seo_respaldo_contenido` (motivo "Antes de mejorar productos en lugares 4 a 10 (2026-12-28)").
+
+## 29 dic 2026 · Metas de ventas por tienda
+- Sección nueva en Vender → Metas de ventas: cuánto vender para no perder, cuánto para que sea rentable, metas con bono y resultado de cada mes. Pide la clave de edición.
+- **Para contestar "¿este mes fue rentable?"**: `select metas_ventas_resumen(4)` en Supabase. Rentable = la venta del mes llega a la Meta 1 de las dos quincenas; "gano_poco" = cubre gastos; "perdio" = no los cubre. El mes en curso lleva `en_curso: true`: no dar veredicto final.
+- Los gastos salen de `gastos_generales` y las metas de `metas_ventas` (`docs/supabase-metas-ventas.sql`). Este repositorio es público: no escribir aquí sueldos, márgenes ni metas.

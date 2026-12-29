@@ -2841,6 +2841,7 @@
         <a class="submenu-link" data-view="envios">Envíos & Skydropx</a>
         <a class="submenu-link" data-view="facturacion">Facturación</a>
         <a class="submenu-link" data-view="costos">Costos y Gastos</a>
+        <a class="submenu-link" data-view="metas-ventas">Metas de ventas</a>
         <a class="submenu-link" data-view="carritos">Carritos de Compra</a>
         <a class="submenu-link" data-view="retransmisiones">Retransmisiones</a>
       </div>
@@ -4436,6 +4437,11 @@
           </table>
         </div>
       </div>
+    </section>
+
+    <!-- ================= METAS DE VENTAS ================= -->
+    <section id="view-metas-ventas" class="view-panel hidden">
+      <div id="metasVentasBody"></div>
     </section>
 
     <!-- ================= VIEW 7: COSTOS Y GASTOS (SUPABASE) ================= -->
@@ -7034,6 +7040,7 @@ const PERMISSION_GROUPS = [
     { key: 'envios', label: 'Envíos & Skydropx' },
     { key: 'facturacion', label: 'Facturación' },
     { key: 'costos', label: 'Costos y Gastos' },
+    { key: 'metas-ventas', label: 'Metas de ventas y ganancia por tienda (pide la clave de edición)' },
     { key: 'carritos', label: 'Carritos de Compra' },
     { key: 'embudo', label: 'Embudo de compra' },
     { key: 'retransmisiones', label: 'Retransmisiones (mensajes y cupones)' }
@@ -7925,6 +7932,67 @@ if (sessionStorage.getItem('mfs_unlocked') === '1'){
   setTimeout(()=>{ loadGastos(); loadProductos(); }, 200);
 }
 
+// METAS DE VENTAS: las cifras y el resultado de cada mes los calcula la base (docs/supabase-metas-ventas.sql)
+const METAS_RESULTADO = {
+  rentable: ['ok', 'Rentable'],
+  gano_poco: ['warn', 'Ganó, sin llegar a la meta'],
+  perdio: ['bad', 'Perdió dinero']
+};
+const metasPesos = v => (v < 0 ? '-$' : '$') + Math.abs(Math.round(Number(v) || 0)).toLocaleString('es-MX');
+function metasNombreMes(ym) {
+  const [y, m] = String(ym).split('-').map(Number);
+  const t = new Date(y, m - 1, 1).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function metasResultadoMes(t, m) {
+  const [clase, texto] = METAS_RESULTADO[m.resultado] || ['warn', '—'];
+  if (!m.en_curso || m.resultado === 'rentable') return `<span class="pill ${clase}">${m.en_curso ? 'Ya es rentable' : texto}</span>`;
+  return `<span class="pill warn">En curso</span> <span class="rt-muted">Faltan ${metasPesos(t.rentable_mes - m.venta)} para que sea rentable</span>`;
+}
+function metasTiendaHtml(t) {
+  const bonos = ((t.metas[0] || {}).bonos || []).map(b => b.nombre);
+  const fila = (titulo, celdas) => `<tr><td>${titulo}</td>${celdas.map(c => `<td>${c}</td>`).join('')}</tr>`;
+  return `<div class="panel card" style="margin-bottom:20px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+      <h2 style="margin:0;">${escapeHtml(t.nombre)}</h2>
+      <span class="pill ${t.estado === 'Aprobada' ? 'ok' : 'warn'}">${escapeHtml(t.estado)}</span>
+    </div>
+    <div class="table-wrap" style="margin-bottom:14px;"><table>
+      <thead><tr><th>Cuánto hay que vender</th><th>Por quincena</th><th>Al mes</th></tr></thead>
+      <tbody>
+        ${fila('Para no perder', [metasPesos(t.minimo_quincena), metasPesos(t.minimo_mes)])}
+        ${fila('<b>Para que sea rentable</b>', [`<b>${metasPesos(t.rentable_quincena)}</b>`, `<b>${metasPesos(t.rentable_mes)}</b>`])}
+      </tbody></table></div>
+    <div class="table-wrap" style="margin-bottom:14px;"><table>
+      <thead><tr><th>Meta por quincena</th>${t.metas.map((_, i) => `<th>Meta ${i + 1}</th>`).join('')}</tr></thead>
+      <tbody>
+        ${fila('Ventas', t.metas.map(m => metasPesos(m.venta)))}
+        ${bonos.map((n, i) => fila('Bono de ' + escapeHtml(n), t.metas.map(m => metasPesos((m.bonos[i] || {}).monto)))).join('')}
+        ${fila('<b>Ganancia de la tienda</b>', t.metas.map(m => `<b>${metasPesos(m.ganancia)}</b>`))}
+      </tbody></table></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Mes</th><th>Venta</th><th>1.ª quincena</th><th>2.ª quincena</th><th>Ganancia estimada</th><th>Resultado</th></tr></thead>
+      <tbody>${(t.meses || []).map(m => fila(metasNombreMes(m.mes), [
+        metasPesos(m.venta), metasPesos(m.quincenas[0]), metasPesos(m.quincenas[1]),
+        `<span style="color:var(${m.ganancia < 0 ? '--bad' : '--good'}); font-weight:700;">${metasPesos(m.ganancia)}</span>`,
+        metasResultadoMes(t, m)])).join('')}</tbody></table></div>
+  </div>`;
+}
+async function cargarMetasVentas() {
+  const cont = document.getElementById('metasVentasBody');
+  if (!cont) return;
+  cont.innerHTML = '<div class="panel card">Cargando metas…</div>';
+  try {
+    const d = await sbRpc('rpc_admin_metas_ventas', { p_edit_password: getEditPassword(), p_meses: 6 });
+    cont.innerHTML = (d.tiendas || []).map(metasTiendaHtml).join('') +
+      `<p class="rt-muted">Un mes es rentable cuando la venta llega a la Meta 1 de las dos quincenas. Si cubrió los gastos sin llegar a esa meta, ganó pero menos de lo buscado. La ganancia es estimada: usa los gastos de hoy de Costos y Gastos (también para meses pasados), un margen promedio por tienda y los bonos por meta. No resta IVA, ISR ni la comisión de ventas en línea. Solo cuenta lo vendido en tienda.</p>`;
+  } catch (e) {
+    cont.innerHTML = e.message === 'unauthorized'
+      ? `<div class="panel card" style="max-width:420px; margin:40px auto; text-align:center;"><h2>Falta la clave de edición</h2><p>Entra primero a Costos y Gastos con tu clave y regresa aquí.</p><button class="btn primary" onclick="switchView('costos')">Ir a Costos y Gastos</button></div>`
+      : '<div class="panel card">No se pudieron cargar las metas. <button class="btn small" onclick="cargarMetasVentas()">Reintentar</button></div>';
+  }
+}
+
 // GASTOS GENERALES LOGIC
 const BRANCHES = [
   { key: 'puebla', label: 'Puebla' },
@@ -8571,6 +8639,7 @@ function switchView(viewName) {
     personal: ['Personal & Cajeros', 'Gestión de Equipo'],
     'fotos-comision': ['Fotos de tienda', 'Comisión quincenal del equipo por sucursal'],
     costos: ['Costos & Gastos', 'Control de Gastos'],
+    'metas-ventas': ['Metas de ventas', 'Cuánto hay que vender para ganar y cómo cerró cada mes'],
     configuracion: ['Configuración del Ticket POS', 'Personalización de comprobantes'],
     'param-tienda-general': ['Parámetros de la Tienda', 'General, pagos por transferencia y contacto'],
     'param-tienda-pedidos': ['Parámetros de la Tienda', 'Configuración de Pedidos'],
@@ -8602,6 +8671,7 @@ function switchView(viewName) {
   if (viewName === 'pedidos') loadOrdersFromAPI();
   if (viewName === 'personal' || viewName === 'param-avanzados-equipo') loadPersonalFromAPI();
   if (viewName === 'fotos-comision') fcCargarHistorial();
+  if (viewName === 'metas-ventas') cargarMetasVentas();
   if (viewName === 'proveedores') loadSuppliersFromAPI();
   if (viewName === 'direcciones') loadDirecciones(0);
   if (viewName === 'competencia') loadCompetenciaView();
