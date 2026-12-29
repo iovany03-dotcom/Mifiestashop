@@ -7970,6 +7970,7 @@ function metasTiendaHtml(t) {
         ${bonos.map((n, i) => fila('Bono de ' + escapeHtml(n), t.metas.map(m => metasPesos((m.bonos[i] || {}).monto)))).join('')}
         ${fila('<b>Ganancia de la tienda</b>', t.metas.map(m => `<b>${metasPesos(m.ganancia)}</b>`))}
       </tbody></table></div>
+    ${(t.escalones || []).map(e => `<p class="rt-muted" style="margin:-6px 0 14px;">Antes de la Meta 1: al llegar a ${metasPesos(e.venta)}, bono de ${(e.bonos || []).map(b => metasPesos(b.monto) + ' para ' + escapeHtml(b.nombre)).join(' y ')}.</p>`).join('')}
     <div class="table-wrap"><table>
       <thead><tr><th>Mes</th><th>Venta</th><th>1.ª quincena</th><th>2.ª quincena</th><th>Ganancia estimada</th><th>Resultado</th></tr></thead>
       <tbody>${(t.meses || []).map(m => fila(metasNombreMes(m.mes), [

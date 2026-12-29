@@ -7,6 +7,7 @@ create table if not exists public.metas_ventas (
   patron text not null,               -- expresión que reconoce pos_tickets.almacen
   margen numeric not null check (margen > 0 and margen < 1),
   metas jsonb not null,               -- [{"venta":n,"bonos":[{"nombre":"","monto":n}]}] por quincena
+  escalones jsonb not null default '[]', -- bonos antes de la Meta 1, mismo formato que metas
   estado text not null default 'Por aprobar',
   orden integer not null default 0,
   actualizado_at timestamptz not null default now()
@@ -50,7 +51,7 @@ quincenas as (
 con_bono as (
   select q.*, coalesce((
     select sum((bo->>'monto')::numeric) from jsonb_array_elements((
-      select t.value->'bonos' from base b, jsonb_array_elements(b.metas) t
+      select t.value->'bonos' from base b, jsonb_array_elements(b.metas || b.escalones) t
       where b.tienda = q.tienda and q.venta >= (t.value->>'venta')::numeric
       order by (t.value->>'venta')::numeric desc limit 1)) bo), 0) bono
   from quincenas q
@@ -70,7 +71,7 @@ select jsonb_build_object('hoy', (select d from hoy), 'tiendas', (
   select jsonb_agg(jsonb_build_object(
     'tienda', b.tienda, 'nombre', b.nombre, 'estado', b.estado, 'gastos_mes', round(b.gastos_mes),
     'minimo_quincena', round(b.gastos_mes / 2 / b.margen), 'minimo_mes', round(b.gastos_mes / b.margen),
-    'rentable_quincena', b.meta1, 'rentable_mes', 2 * b.meta1,
+    'rentable_quincena', b.meta1, 'rentable_mes', 2 * b.meta1, 'escalones', b.escalones,
     'metas', (select jsonb_agg(t.value || jsonb_build_object('ganancia', round((t.value->>'venta')::numeric * b.margen - b.gastos_mes / 2
         - coalesce((select sum((bo->>'monto')::numeric) from jsonb_array_elements(t.value->'bonos') bo), 0))) order by t.ordinality)
       from jsonb_array_elements(b.metas) with ordinality t),
