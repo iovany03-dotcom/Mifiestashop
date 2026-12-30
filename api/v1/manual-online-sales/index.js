@@ -14,11 +14,23 @@
 // Existe para que un sistema externo (nómina) pueda pagar comisión
 // individual por ventas en línea solo a quien de verdad las generó,
 // sin mezclar los pagos automáticos de Mercado Pago.
+// `revenue` lleva IVA; `revenue_net` es lo mismo sin el IVA cobrado (pedido 2026-12-30).
 const { authenticateApiRequest, sendApiError } = require('../../../lib/api-auth.js');
 
 const SUPABASE_URL = 'https://iuoirslxjcyarvmrqyjd.supabase.co';
 // Desde esta fecha (inicio de la quincena del 16 nov 2026) la comisión se cuenta por fecha de ENTREGA.
 const CUTOVER = '2026-11-16T00:00:00-06:00';
+
+// IVA cobrado en el pedido: el de su columna o, en los capturados a mano con "Aplicar IVA" (columna en 0), el que
+// va dentro del total: (subtotal − descuento) × 1.16 + envío. Misma regla que api/pedido-admin.js.
+function ivaDelPedido(o) {
+  const iva = Number(o.iva) || 0;
+  if (iva > 0) return iva;
+  const base = (Number(o.subtotal) || 0) - (Number(o.discount_amount) || 0);
+  const envio = Number(o.shipping_cost) || 0;
+  const conIva = base > 0 && Math.abs(base * 1.16 + envio - Number(o.total)) <= Math.min(1, base * 0.08);
+  return conIva ? Number(o.total) - envio - base : 0;
+}
 
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -45,7 +57,7 @@ module.exports = async function handler(req, res) {
     // desde 90 días antes del rango (o desde CUTOVER) y se filtran por su fecha de entrega.
     const fromMs = new Date(from + 'T00:00:00-06:00').getTime();
     const since = new Date(Math.max(fromMs - 90 * 86400000, new Date(CUTOVER).getTime())).toISOString();
-    const url = `${SUPABASE_URL}/rest/v1/pedidos_online?select=folio,created_by,created_at,total,status,evidencia_at&source=eq.manual` +
+    const url = `${SUPABASE_URL}/rest/v1/pedidos_online?select=folio,created_by,created_at,total,subtotal,iva,discount_amount,shipping_cost,status,evidencia_at&source=eq.manual` +
       `&status=eq.Entregado&created_at=gte.${encodeURIComponent(since)}` +
       `&created_at=lte.${encodeURIComponent(to + 'T23:59:59-06:00')}&limit=10000`;
     const r = await fetch(url, { headers });
@@ -63,7 +75,7 @@ module.exports = async function handler(req, res) {
       (await hr.json()).forEach(h => { if (!deliveredAt[h.folio]) deliveredAt[h.folio] = h.created_at; });
     }
 
-    const buckets = {}; // `${created_by}|${YYYY-MM-DD}` -> revenue
+    const buckets = {}; // `${created_by}|${YYYY-MM-DD}` -> { revenue, net }
 
     rows.forEach(o => {
       const createdBy = (o.created_by || '').trim();
@@ -74,13 +86,16 @@ module.exports = async function handler(req, res) {
       const dateISO = local.slice(0, 10);
       if (dateISO < from || dateISO > to) return;
       const key = `${createdBy}|${dateISO}`;
-      buckets[key] = (buckets[key] || 0) + parseFloat(o.total || 0);
+      const total = parseFloat(o.total || 0);
+      const b = buckets[key] || (buckets[key] = { revenue: 0, net: 0 });
+      b.revenue += total;
+      b.net += total - ivaDelPedido(o);
     });
 
     const data = Object.entries(buckets)
-      .map(([key, revenue]) => {
+      .map(([key, b]) => {
         const [createdBy, date] = key.split('|');
-        return { created_by: createdBy, date, revenue: Math.round(revenue * 100) / 100 };
+        return { created_by: createdBy, date, revenue: Math.round(b.revenue * 100) / 100, revenue_net: Math.round(b.net * 100) / 100 };
       })
       .sort((a, b) => a.date.localeCompare(b.date) || a.created_by.localeCompare(b.created_by));
 

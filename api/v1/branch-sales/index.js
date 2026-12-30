@@ -6,6 +6,8 @@
 // A propósito NUNCA incluye pedidos_online (checkout de la tienda en línea):
 // este endpoint existe justo para que un sistema externo (nómina) pueda medir
 // metas de venta de piso sin mezclar ventas en línea.
+// `revenue` lleva IVA; `revenue_net` es lo mismo sin el IVA cobrado (así se miden las metas, pedido 2026-12-30).
+// ps_pedidos no guarda el IVA por separado: ahí `revenue_net` es igual a `revenue`.
 const { authenticateApiRequest, sendApiError } = require('../../../lib/api-auth.js');
 
 const SUPABASE_URL = 'https://iuoirslxjcyarvmrqyjd.supabase.co';
@@ -60,7 +62,7 @@ module.exports = async function handler(req, res) {
     // Tickets del POS propio. Los que ya tienen pedido en PrestaShop
     // (ps_order_id) están contados arriba: se excluyen para no duplicar.
     const r2 = await fetch(
-      `${SUPABASE_URL}/rest/v1/pos_tickets?select=total,almacen,created_at,estado,metodo&ps_order_id=is.null` +
+      `${SUPABASE_URL}/rest/v1/pos_tickets?select=total,iva,almacen,created_at,estado,metodo&ps_order_id=is.null` +
       `&created_at=gte.${encodeURIComponent(from + 'T00:00:00-06:00')}` +
       `&created_at=lte.${encodeURIComponent(to + 'T23:59:59-06:00')}&limit=10000`,
       { headers }
@@ -69,7 +71,12 @@ module.exports = async function handler(req, res) {
     // Los tickets cancelados y el material para decoraciones (método 'material') no cuentan como venta.
     const tickets = (await r2.json()).filter(t => !/cancel/i.test(t.estado || '') && t.metodo !== 'material');
 
-    const buckets = {}; // `${storeId}|${YYYY-MM-DD}` -> revenue
+    const buckets = {}; // `${storeId}|${YYYY-MM-DD}` -> { revenue, net }
+    const sumar = (key, total, iva) => {
+      const b = buckets[key] || (buckets[key] = { revenue: 0, net: 0 });
+      b.revenue += total;
+      b.net += total - iva;
+    };
 
     psOrders.forEach(o => {
       const id = parseInt(o.id_employee, 10) || 0;
@@ -77,7 +84,7 @@ module.exports = async function handler(req, res) {
       const dateISO = String(o.date_add || '').slice(0, 10);
       if (!dateISO) return;
       const key = `${id}|${dateISO}`;
-      buckets[key] = (buckets[key] || 0) + parseFloat(o.total_paid || 0);
+      sumar(key, parseFloat(o.total_paid || 0), 0);
     });
 
     tickets.forEach(t => {
@@ -86,17 +93,18 @@ module.exports = async function handler(req, res) {
       const local = new Date(t.created_at).toLocaleString('sv-SE', { timeZone: 'America/Mexico_City' });
       const dateISO = local.slice(0, 10);
       const key = `${id}|${dateISO}`;
-      buckets[key] = (buckets[key] || 0) + parseFloat(t.total || 0);
+      sumar(key, parseFloat(t.total || 0), parseFloat(t.iva || 0));
     });
 
     const data = Object.entries(buckets)
-      .map(([key, revenue]) => {
+      .map(([key, b]) => {
         const [storeId, date] = key.split('|');
         return {
           store_id: Number(storeId),
           store: STORE_BY_EMPLOYEE[storeId],
           date,
-          revenue: Math.round(revenue * 100) / 100,
+          revenue: Math.round(b.revenue * 100) / 100,
+          revenue_net: Math.round(b.net * 100) / 100,
         };
       })
       .sort((a, b) => a.date.localeCompare(b.date) || a.store_id - b.store_id);
