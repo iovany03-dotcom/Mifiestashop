@@ -229,6 +229,17 @@ module.exports = async function handler(req, res) {
   const api = rest(serviceRoleKey);
 
   try {
+    // Los folios viejos del POS (5 cifras al azar) a veces se repiten y todo aquí se busca por folio: cancelar,
+    // borrar o editar uno cambiaría también la venta de otro cliente. Mejor no hacer nada y avisar.
+    if (origen === 'pos') {
+      const mismos = await api(`pos_tickets?folio=eq.${encodeURIComponent(folio)}&select=id,created_at,total&order=created_at.desc&limit=20`);
+      if (Array.isArray(mismos) && mismos.length > 1) {
+        const lista = mismos.map(t => `${new Date(t.created_at).toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City' })} por $${Number(t.total).toFixed(2)}`).join(' y ');
+        res.status(409).json({ error: `Hay ${mismos.length} ventas con el folio ${folio} (${lista}). No se cambió nada para no afectar la otra venta: pide que lo hagan directo en el sistema.` });
+        return;
+      }
+    }
+
     if (accion === 'estado' || accion === 'cancelar') {
       const estado = accion === 'cancelar' ? 'Cancelado' : String(body.estado || '');
       if (!ESTADOS.includes(estado)) { res.status(400).json({ error: 'Estado no válido.' }); return; }

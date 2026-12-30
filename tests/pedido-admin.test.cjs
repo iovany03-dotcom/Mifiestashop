@@ -164,3 +164,15 @@ test('pedido-admin: pedido con "Requiero factura" recalcula el IVA y sin stock d
   assert.equal(st.pedido.iva, 24); assert.equal(st.pedido.total, 174);
   assert.equal(st.ledger.length, 0);
 });
+
+test('pedido-admin: con folio de ticket repetido no cancela, borra ni edita ninguna venta', async () => {
+  const st = fakeSupabase({ pedido: { folio: 'T-9', estado: null }, ledger: [{ folio: 'T-9', id_product: 1, almacen: 'rumania', qty: -2, motivo: 'venta_pos' }] });
+  const previo = global.fetch;
+  global.fetch = async (u, o = {}) => String(u).includes('pos_tickets') && (!o.method || o.method === 'GET')
+    ? ok([{ id: 2, created_at: '2026-11-30T16:00:00Z', total: 4368 }, { id: 1, created_at: '2026-11-21T16:00:00Z', total: 264 }]) : previo(u, o);
+  for (const accion of ['cancelar', 'eliminar', 'resena_regalo']) {
+    const r = await call({ p_admin_password: 'buena', accion, origen: 'pos', folio: 'T-9', linea: 0 });
+    assert.equal(r.code, 409); assert.match(r.data.error, /264\.00/);
+  }
+  assert.equal(st.pedido.estado, null); assert.equal(st.deleted, false); assert.equal(st.ledger.length, 1);
+});
