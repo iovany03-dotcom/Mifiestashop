@@ -9285,15 +9285,34 @@ function calculateChange() {
   document.getElementById('cashChangeAmount').textContent = fmtMoney(change);
 }
 
+// El folio lo aparta la base de datos (rpc_pos_folio_nuevo), que nunca entrega el mismo dos veces. Si no responde
+// en 4 segundos la venta no se detiene: se usa uno de 9 cifras, que no choca con los de 8 que da la base.
+async function nuevoFolioPOS() {
+  try {
+    const f = await Promise.race([
+      sbRpc('rpc_pos_folio_nuevo', getSessionCredsParams()),
+      new Promise((_, no) => setTimeout(() => no(new Error('tiempo')), 4000))
+    ]);
+    if (/^#POS-\d{8}$/.test(f)) return f;
+  } catch (e) { /* sin conexión o sesión vencida: el guardado del ticket avisa */ }
+  return '#POS-' + (100000000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000000);
+}
+
+// Un segundo clic en "Confirmar" mientras se aparta el folio no debe registrar la venta dos veces.
+let posVentaEnCurso = false;
 async function confirmPOSSale() {
+  if (posVentaEnCurso) return;
+  posVentaEnCurso = true;
+  try { await registrarVentaPOS(); } finally { posVentaEnCurso = false; }
+}
+
+async function registrarVentaPOS() {
   if (!(await requireCajaAbierta())) { closeCheckoutModal(); return; }
+  const folio = await nuevoFolioPOS();
   const total = getCartTotalNum();
   // Solo en efectivo hay "recibido" y cambio; con tarjeta, transferencia o mixto se recibe justo el total.
   const given = selectedPayMethod === 'cash' ? (parseFloat(document.getElementById('cashGivenInput').value) || total) : total;
   const change = Math.max(0, given - total);
-  // 8 cifras: con 5 se repetían folios entre ventas y al facturar se abría la de otro cliente.
-  let folio;
-  do { folio = '#POS-' + Math.floor(10000000 + Math.random() * 90000000); } while (ticketHistorialCache.some(t => t.folio === folio));
 
   const subtotal = cartSubtotal();
   const iva = isIvaApplied() ? subtotal * 0.16 : 0;
@@ -9380,6 +9399,8 @@ async function confirmPOSSale() {
     // cerrando sesión y volviendo a entrar.
     if (e && e.message === 'unauthorized') {
       alert('Este ticket se imprimió pero NO se guardó en el Historial ni descontó inventario: tu sesión ya no es válida. Cierra sesión y vuelve a entrar para corregirlo.');
+    } else {
+      alert(`El ticket ${folio} se imprimió pero NO se guardó en el Historial. Revisa la conexión y avisa al administrador con este folio.`);
     }
   });
 
