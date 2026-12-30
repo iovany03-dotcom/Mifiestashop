@@ -148,3 +148,24 @@ test('pedido en línea sin IVA o sin pagar: no se factura', async () => {
   r = await call({ accion: 'buscar', folio: 'WEB-123456', total: '100' });
   assert.equal(r.code, 404);
 });
+
+test('folio repetido: cada ticket se factura con SUS productos y la factura del otro no lo bloquea', async () => {
+  const viejo = { id: 'a', folio: '#POS-33449', subtotal: 200, iva: 32, total: 232, metodo: 'cash', created_at: '2026-10-27T17:55:00Z', items: [{ product_id: '1', name: 'Collar', qty: 1, price: 200 }] };
+  const nuevo = { id: 'b', folio: '#POS-33449', subtotal: 100, iva: 16, total: 116, metodo: 'cash', created_at: hoy, items: [{ product_id: '2', name: 'Sombrero', qty: 1, price: 100 }] };
+  const st = fake({ facturas: [{ pedido_folio: '#POS-33449', facturama_id: 'VIEJA1', rfc: 'OTRO010101AAA', total: 232, estado: 'activa', entorno: 'sandbox' }] });
+  const previo = global.fetch;
+  global.fetch = async (url, opts) => {
+    const u = decodeURIComponent(String(url));
+    if (!u.includes('/rest/v1/pos_tickets')) return previo(url, opts);
+    const ge = u.match(/total=gte\.([\d.]+)/), le = u.match(/total=lte\.([\d.]+)/);
+    return ok([nuevo, viejo].filter(t => !ge || (t.total >= Number(ge[1]) && t.total <= Number(le[1]))));
+  };
+  const r = await call({ accion: 'emitir', folio: '33449', total: '116', email: 'ana@correo.com', receptor: RECEPTOR });
+  assert.equal(r.code, 200, JSON.stringify(r.data));
+  assert.deepEqual(st.cfdi.Items.map(i => i.Description), ['Sombrero']);
+  assert.equal((await call({ accion: 'descargar', folio: '33449', total: '116', rfc: 'OTRO010101AAA' })).code, 404);
+  const { cargarVenta, sb } = require('../lib/factura-venta.js');
+  const api = sb('k');
+  const a = (await cargarVenta(api, 'pos', '#POS-33449')).venta, b = (await cargarVenta(api, 'pos', '#POS-33449', 'a')).venta;
+  assert.equal(a.total, 116); assert.equal(a.repetidos.length, 2); assert.equal(b.total, 232);
+});

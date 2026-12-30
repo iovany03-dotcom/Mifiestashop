@@ -9291,7 +9291,9 @@ async function confirmPOSSale() {
   // Solo en efectivo hay "recibido" y cambio; con tarjeta, transferencia o mixto se recibe justo el total.
   const given = selectedPayMethod === 'cash' ? (parseFloat(document.getElementById('cashGivenInput').value) || total) : total;
   const change = Math.max(0, given - total);
-  const folio = '#POS-' + Math.floor(10000 + Math.random() * 90000);
+  // 8 cifras: con 5 se repetían folios entre ventas y al facturar se abría la de otro cliente.
+  let folio;
+  do { folio = '#POS-' + Math.floor(10000000 + Math.random() * 90000000); } while (ticketHistorialCache.some(t => t.folio === folio));
 
   const subtotal = cartSubtotal();
   const iva = isIvaApplied() ? subtotal * 0.16 : 0;
@@ -24513,7 +24515,13 @@ function renderFactVenta() {
       <td>${escapeHtml(c.name)}</td><td style="text-align:center;">${c.qty}</td><td style="text-align:right;">${fmtMoney(c.price)}</td>
       <td style="text-align:right;">${c.descuento ? '−' + fmtMoney(c.descuento) : ''}</td>
       <td style="text-align:right; font-weight:600;">${fmtMoney(c.price * c.qty - (c.descuento || 0))}</td></tr>`).join('');
-  box.innerHTML = `
+  // Folio repetido (los de 5 cifras): se elige por fecha y total cuál es el del cliente.
+  const repetidos = (v.repetidos || []).length > 1 ? `
+    <div style="background:#fff7ed; border:1px solid #fdba74; color:#9a3412; border-radius:8px; padding:10px; margin-bottom:10px; font-size:12.5px;">
+      <b>Hay ${v.repetidos.length} ventas con este folio.</b> Elige la que coincide con la fecha y el total del ticket del cliente:
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">${v.repetidos.map(t => `<button type="button" class="btn small ${String(t.id) === String(v.id) ? 'primary' : 'secondary'}" data-ticket="${escapeHtml(String(t.id))}" onclick="cargarPedidoFactura(this.dataset.ticket)">${escapeHtml(new Date(t.fecha).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'short', timeStyle: 'short' }))} · ${fmtMoney(t.total)}${t.sucursal ? ' · ' + escapeHtml(t.sucursal) : ''}</button>`).join('')}</div>
+    </div>` : '';
+  box.innerHTML = `${repetidos}
     <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
       <div><b>${v.origen === 'pos' ? 'Ticket' : 'Pedido'} ${escapeHtml(v.folio)}</b> · ${escapeHtml(fecha)}${v.nombre ? ' · ' + escapeHtml(v.nombre) : ''}</div>
       <div><span class="pill ${v.facturable ? 'ok' : 'bad'}">${escapeHtml(v.estado || '')}</span> <b>Total ${fmtMoney(v.total)}</b></div>
@@ -24527,7 +24535,7 @@ function renderFactVenta() {
   document.getElementById('factEmitirBtn').disabled = !v.facturable;
 }
 
-async function cargarPedidoFactura() {
+async function cargarPedidoFactura(ticketId) {
   const folio = document.getElementById('factPedidoFolio').value.trim(), msg = document.getElementById('factMsg');
   msg.style.color = '';
   factVenta = null;
@@ -24536,7 +24544,7 @@ async function cargarPedidoFactura() {
   if (!folio) { msg.textContent = 'Escribe el folio del pedido o del ticket.'; return; }
   msg.textContent = 'Buscando…';
   try {
-    const d = await facturamaRequest({ accion: 'pedido', folio, origen: document.getElementById('factPedidoOrigen').value });
+    const d = await facturamaRequest({ accion: 'pedido', folio, ticketId, origen: document.getElementById('factPedidoOrigen').value });
     factVenta = { ...d.pedido, conceptos: d.pedido.conceptos || d.pedido.items || [] };
     document.getElementById('factPedidoFolio').value = factVenta.folio;
     document.getElementById('factPedidoOrigen').value = factVenta.origen;
@@ -24554,7 +24562,7 @@ async function emitirFactura() {
   btn.disabled = true; msg.style.color = ''; msg.textContent = 'Timbrando…';
   try {
     const d = await facturamaRequest({
-      accion: 'emitir', origen: factVenta.origen, pedidoFolio: factVenta.folio,
+      accion: 'emitir', origen: factVenta.origen, pedidoFolio: factVenta.folio, ticketId: factVenta.id || undefined,
       receptor: { rfc: v('factRfc'), nombre: v('factNombre'), cp: v('factCp'), regimen: v('factRegimen'), usoCfdi: v('factUso') },
       email: v('factEmail'), formaPago: document.getElementById('factFormaPago').value,
       registradoPor: (typeof currentStaffSession !== 'undefined' && currentStaffSession && currentStaffSession.name) || 'Admin'

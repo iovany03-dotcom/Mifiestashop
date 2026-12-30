@@ -35,7 +35,7 @@ async function checkSession(body) {
   return !!(await r.json());
 }
 
-const { sb, cargarVenta, nuevoFolio, fechaMx, ANTICIPADA } = require('../lib/factura-venta.js');
+const { sb, cargarVenta, facturasDeVenta, nuevoFolio, fechaMx, ANTICIPADA } = require('../lib/factura-venta.js');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -65,11 +65,11 @@ module.exports = async function handler(req, res) {
     }
 
     if (accion === 'pedido') {
-      const r = await cargarVenta(api, body.origen, body.folio);
+      const r = await cargarVenta(api, body.origen, body.folio, body.ticketId);
       if (r.error) { res.status(r.status).json({ error: r.error }); return; }
       const v = r.venta;
       // ¿Ya tiene una factura vigente (en este mismo entorno de Facturama)?
-      const previas = await api(`facturas?pedido_folio=eq.${encodeURIComponent(v.folio)}&estado=neq.cancelada&entorno=eq.${fx.entorno()}&select=uuid,folio,fecha`);
+      const previas = facturasDeVenta(await api(`facturas?pedido_folio=eq.${encodeURIComponent(v.folio)}&estado=neq.cancelada&entorno=eq.${fx.entorno()}&select=uuid,folio,fecha,total`), v);
       if (previas.length && v.facturable) { v.facturable = false; v.motivo = `Ya tiene una factura vigente (${previas[0].uuid || previas[0].folio}). Cancélala primero si hay que rehacerla.`; }
       res.status(200).json({ pedido: { ...v, items: v.conceptos } });
       return;
@@ -82,7 +82,7 @@ module.exports = async function handler(req, res) {
         res.status(400).json({ error: 'Para facturar hay que vincular la factura a un pedido de la tienda o a un ticket del POS: escribe su folio y dale "Cargar".' });
         return;
       }
-      const r = await cargarVenta(api, ['online', 'pos'].includes(body.origen) ? body.origen : null, body.pedidoFolio);
+      const r = await cargarVenta(api, ['online', 'pos'].includes(body.origen) ? body.origen : null, body.pedidoFolio, body.ticketId);
       if (r.error) { res.status(r.status).json({ error: r.error }); return; }
       const venta = r.venta;
       if (!venta.facturable) { res.status(409).json({ error: venta.motivo }); return; }
@@ -95,7 +95,9 @@ module.exports = async function handler(req, res) {
       const email = body.email ? String(body.email).trim() : '';
       if (email && !EMAIL_RE.test(email)) { res.status(400).json({ error: 'Correo inválido.' }); return; }
 
-      const previas = await api(`facturas?pedido_folio=eq.${encodeURIComponent(pedidoFolio)}&estado=neq.cancelada&select=uuid,entorno`);
+      const previas = facturasDeVenta(await api(`facturas?pedido_folio=eq.${encodeURIComponent(pedidoFolio)}&estado=neq.cancelada&select=uuid,entorno,total`), venta);
+      // Folio repetido: hay que decir cuál de los tickets se factura.
+      if (venta.repetidos.length && !body.ticketId) { res.status(409).json({ error: `Hay ${venta.repetidos.length} ventas con el folio ${pedidoFolio}. Recarga la página, dale "Cargar" y elige la correcta.` }); return; }
       const real = fx.entorno();
       if (previas.some(f => f.entorno === real)) { res.status(409).json({ error: `El ${origen === 'pos' ? 'ticket' : 'pedido'} ${pedidoFolio} ya tiene una factura vigente (${previas[0].uuid || 'sin folio fiscal'}). Cancélala primero si hay que rehacerla.` }); return; }
 

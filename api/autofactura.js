@@ -1,7 +1,7 @@
 // Vercel serverless function: autofactura para clientes (página /facturar, sin sesión).
 //
 // El cliente escribe el folio de su ticket del POS y el total que pagó (los folios son números
-// de 5 cifras: con el total nadie puede facturar el ticket de otra persona adivinando folios).
+// al azar: con el total nadie puede facturar el ticket de otra persona adivinando folios).
 // Solo se factura un ticket que se cobró CON IVA ("Aplicar IVA" en el POS); uno sin IVA no.
 // También los pedidos de la tienda en línea (folio WEB-123456) que se pagaron con "Requiero factura
 // (+16% IVA)" en el checkout.
@@ -16,7 +16,7 @@
 // AUTOFACTURA_DIAS (Vercel, opcional): días que tiene el cliente para facturar (default 30).
 const fx = require('../lib/facturama.js');
 const historial = require('../lib/pedido-historial.js');
-const { sb, cargarVenta, nuevoFolio, fechaMx, r2 } = require('../lib/factura-venta.js');
+const { sb, cargarVenta, facturasDeVenta, nuevoFolio, fechaMx, r2 } = require('../lib/factura-venta.js');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const FORMA_PAGO = { cash: '01', transfer: '03', card: '04' };
@@ -42,11 +42,11 @@ async function ticketDelCliente(api, folioTxt, totalTxt) {
   }
   if (!/^\d{3,9}$/.test(digitos) || !(total > 0)) throw new ErrorCliente(400, 'Escribe el número de ticket y el total que pagaste, tal como vienen en tu ticket.');
   const folio = `#POS-${digitos}`;
-  const filas = await api(`pos_tickets?folio=eq.${encodeURIComponent(folio)}&total=gte.${r2(total - 0.5)}&total=lte.${r2(total + 0.5)}&select=folio,iva,total,subtotal,metodo,estado,created_at,almacen&order=created_at.desc&limit=1`);
+  const filas = await api(`pos_tickets?folio=eq.${encodeURIComponent(folio)}&total=gte.${r2(total - 0.5)}&total=lte.${r2(total + 0.5)}&select=id,folio,iva,total,subtotal,metodo,estado,created_at,almacen&order=created_at.desc&limit=1`);
   const t = filas && filas[0];
   if (!t) {
-    // Los folios del POS son de 5 cifras: si escribió menos, lo más probable es que le falte un dígito.
-    if (digitos.length < 5) throw new ErrorCliente(404, `El número de ticket tiene 5 cifras (por ejemplo POS-12345) y escribiste solo ${digitos.length}: revisa que no te falte un dígito. Si ya lo revisaste, confirma también el total con centavos.`);
+    // Los folios del POS son de 5 cifras (8 desde el 30 de diciembre de 2026): si escribió menos, lo más probable es que le falte un dígito.
+    if (digitos.length < 5) throw new ErrorCliente(404, `El número de ticket tiene al menos 5 cifras (por ejemplo POS-12345) y escribiste solo ${digitos.length}: revisa que no te falte un dígito. Si ya lo revisaste, confirma también el total con centavos.`);
     throw new ErrorCliente(404, 'No encontramos un ticket con ese número y ese total. Revisa que sean los de tu ticket (el total con centavos).');
   }
   return t;
@@ -56,7 +56,7 @@ async function ticketDelCliente(api, folioTxt, totalTxt) {
 async function revisar(api, body) {
   const t = await ticketDelCliente(api, body.folio, body.total);
   const origen = t.origen || 'pos';
-  const r = await cargarVenta(api, origen, t.folio);
+  const r = await cargarVenta(api, origen, t.folio, t.id);
   if (r.error) throw new ErrorCliente(r.status, r.error);
   const v = r.venta;
   let motivo = null, yaFacturado = false;
@@ -70,7 +70,7 @@ async function revisar(api, body) {
     ? 'Tu pedido todavía no aparece como pagado. Cuando se acredite tu pago podrás facturarlo aquí.'
     : 'No se puede facturar este ticket en línea. Comunícate con nosotros por WhatsApp y te ayudamos.';
   else {
-    const previas = await api(`facturas?pedido_folio=eq.${encodeURIComponent(t.folio)}&estado=neq.cancelada&entorno=eq.${fx.entorno()}&select=id&limit=1`);
+    const previas = facturasDeVenta(await api(`facturas?pedido_folio=eq.${encodeURIComponent(t.folio)}&estado=neq.cancelada&entorno=eq.${fx.entorno()}&select=id,total`), v);
     if (previas.length) { yaFacturado = true; motivo = 'Este ticket ya está facturado. Si la factura es tuya, puedes descargarla con tu RFC.'; }
   }
   return {
@@ -122,8 +122,9 @@ async function emitir(api, serviceKey, body) {
 async function descargar(api, body) {
   const t = await ticketDelCliente(api, body.folio, body.total);
   const rfc = String(body.rfc || '').trim().toUpperCase();
-  const f = ((await api(`facturas?pedido_folio=eq.${encodeURIComponent(t.folio)}&estado=neq.cancelada&entorno=eq.${fx.entorno()}&select=facturama_id,rfc&limit=1`)) || [])[0];
-  if (!f || !rfc || f.rfc !== rfc) throw new ErrorCliente(404, 'No hay una factura de este ticket con ese RFC.');
+  const r = await cargarVenta(api, t.origen || 'pos', t.folio, t.id);
+  const f = r.venta && rfc ? facturasDeVenta(await api(`facturas?pedido_folio=eq.${encodeURIComponent(t.folio)}&estado=neq.cancelada&entorno=eq.${fx.entorno()}&select=facturama_id,rfc,total`), r.venta).find(x => x.rfc === rfc) : null;
+  if (!f) throw new ErrorCliente(404, 'No hay una factura de este ticket con ese RFC.');
   const formato = body.formato === 'xml' ? 'xml' : 'pdf';
   const d = await fx.descargar(formato, f.facturama_id);
   return { contentType: formato, content: d && d.Content ? d.Content : '' };
