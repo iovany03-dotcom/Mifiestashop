@@ -17,11 +17,12 @@ module.exports = async (req, res) => {
   if (previo && Date.now() - previo.at < (body.forzar ? MINIMO : VIGENCIA)) return res.status(200).json(previo.datos);
   try {
     const datos = await ads.gasto({ quincena });
+    console.log('gasto-ads ok', JSON.stringify({ q: datos.quincena, total: datos.total, hoy: datos.gasto_hoy, quincenas: datos.quincenas.map(x => x.gasto), cuentas: datos.cuentas }));
     if (guardado.size > 20) guardado.clear();
     if (datos.completo) guardado.set(quincena, { at: Date.now(), datos });
     return res.status(200).json(datos);
   } catch (e) {
-    if (!(e instanceof ads.MetaError)) console.error('gasto-ads', e.message);
+    console.error('gasto-ads falla', e.codigo || '', e.message);
     return res.status(e.codigo === 'sin_token' ? 503 : 502).json({ codigo: e.codigo || 'meta', error: e instanceof ads.MetaError ? e.message : 'No se pudo consultar a Meta. Intenta de nuevo.' });
   }
 };
