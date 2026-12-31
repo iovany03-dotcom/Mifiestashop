@@ -14,6 +14,7 @@
 // Existe para que un sistema externo (nómina) pueda pagar comisión
 // individual por ventas en línea solo a quien de verdad las generó,
 // sin mezclar los pagos automáticos de Mercado Pago.
+// `reviews`: fotos de reseña subidas por día y por persona (una por ticket), para el bono de reseñas.
 // `revenue` lleva IVA; `revenue_net` es lo mismo sin el IVA cobrado (pedido 2026-12-30).
 const { authenticateApiRequest, sendApiError } = require('../../../lib/api-auth.js');
 
@@ -75,6 +76,18 @@ module.exports = async function handler(req, res) {
       (await hr.json()).forEach(h => { if (!deliveredAt[h.folio]) deliveredAt[h.folio] = h.created_at; });
     }
 
+    const rr = await fetch(`${SUPABASE_URL}/rest/v1/resenas_venta?select=subido_por,creado_at` +
+      `&creado_at=gte.${encodeURIComponent(from + 'T00:00:00-06:00')}&creado_at=lte.${encodeURIComponent(to + 'T23:59:59-06:00')}&limit=10000`, { headers });
+    if (!rr.ok) return sendApiError(res, 502, 'No se pudo consultar resenas_venta.', 'upstream_error');
+    const porDia = {};
+    (await rr.json()).forEach(x => {
+      const dia = new Date(x.creado_at).toLocaleString('sv-SE', { timeZone: 'America/Mexico_City' }).slice(0, 10);
+      const quien = (x.subido_por || '').trim();
+      const fila = porDia[`${quien}|${dia}`] || (porDia[`${quien}|${dia}`] = { uploaded_by: quien, date: dia, count: 0 });
+      fila.count++;
+    });
+    const reviews = Object.values(porDia).sort((a, b) => a.date.localeCompare(b.date) || a.uploaded_by.localeCompare(b.uploaded_by));
+
     const buckets = {}; // `${created_by}|${YYYY-MM-DD}` -> { revenue, net }
 
     rows.forEach(o => {
@@ -100,7 +113,7 @@ module.exports = async function handler(req, res) {
       .sort((a, b) => a.date.localeCompare(b.date) || a.created_by.localeCompare(b.created_by));
 
     res.status(200).json({
-      data, from, to,
+      data, reviews, from, to,
       note: 'Solo pedidos capturados a mano (source=manual) y ENTREGADOS, por fecha de entrega. Excluye checkout/Mercado Pago a propósito.',
     });
   } catch (err) {

@@ -21,7 +21,7 @@ async function call(handler, rutas) {
     if (prev.key === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = prev.key;
   }
   assert.equal(res.code, 200);
-  return { data: res.data.data, urls };
+  return { data: res.data.data, reviews: res.data.reviews, urls };
 }
 
 test('tienda: revenue_net descuenta solo el IVA cobrado en cada ticket', async () => {
@@ -52,4 +52,15 @@ test('en línea: descuenta el IVA de la columna o el que va dentro del total, y 
     'dentro del total': [44660, 38500], 'con envio': [862.43, 766.43], columna: [116, 100],
     'sin iva': [519, 519], 'muy chico': [5, 5], descuento: [235.6, 210],
   });
+});
+
+test('en línea: cuenta las reseñas por día (hora de México) y por persona', async () => {
+  const { reviews } = await call(enLinea, { resenas_venta: [
+    { subido_por: 'Luisa', creado_at: '2026-12-31T00:33:37Z' }, { subido_por: 'Luisa', creado_at: '2026-12-31T00:30:48Z' },
+    { subido_por: 'Luisa', creado_at: '2026-12-22T17:31:00Z' }, { subido_por: 'Wendy', creado_at: '2026-12-22T17:31:00Z' },
+  ] });
+  assert.deepEqual(reviews, [
+    { uploaded_by: 'Luisa', date: '2026-12-22', count: 1 }, { uploaded_by: 'Wendy', date: '2026-12-22', count: 1 },
+    { uploaded_by: 'Luisa', date: '2026-12-30', count: 2 },
+  ]);
 });
