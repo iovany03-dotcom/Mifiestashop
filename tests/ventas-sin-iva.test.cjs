@@ -60,7 +60,8 @@ test('en línea: cuenta las reseñas por día (hora de México) y por persona', 
     { subido_por: 'Luisa', creado_at: '2026-12-22T17:31:00Z' }, { subido_por: 'Wendy', creado_at: '2026-12-22T17:31:00Z' },
   ] });
   assert.deepEqual(reviews, [
-    { uploaded_by: 'Luisa', date: '2026-12-22', count: 1 }, { uploaded_by: 'Wendy', date: '2026-12-22', count: 1 },
-    { uploaded_by: 'Luisa', date: '2026-12-30', count: 2 },
+    { uploaded_by: 'Luisa', date: '2026-12-22', count: 1, times: ['2026-12-22T17:31:00.000Z'] },
+    { uploaded_by: 'Wendy', date: '2026-12-22', count: 1, times: ['2026-12-22T17:31:00.000Z'] },
+    { uploaded_by: 'Luisa', date: '2026-12-30', count: 2, times: ['2026-12-31T00:33:37.000Z', '2026-12-31T00:30:48.000Z'] },
   ]);
 });

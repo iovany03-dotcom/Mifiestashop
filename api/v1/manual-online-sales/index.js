@@ -14,7 +14,7 @@
 // Existe para que un sistema externo (nómina) pueda pagar comisión
 // individual por ventas en línea solo a quien de verdad las generó,
 // sin mezclar los pagos automáticos de Mercado Pago.
-// `reviews`: fotos de reseña subidas por día y por persona (una por ticket), para el bono de reseñas.
+// `reviews`: fotos de reseña subidas por día y por persona (una por ticket) con su hora, para el bono de reseñas.
 // `revenue` lleva IVA; `revenue_net` es lo mismo sin el IVA cobrado (pedido 2026-12-30).
 const { authenticateApiRequest, sendApiError } = require('../../../lib/api-auth.js');
 
@@ -83,8 +83,9 @@ module.exports = async function handler(req, res) {
     (await rr.json()).forEach(x => {
       const dia = new Date(x.creado_at).toLocaleString('sv-SE', { timeZone: 'America/Mexico_City' }).slice(0, 10);
       const quien = (x.subido_por || '').trim();
-      const fila = porDia[`${quien}|${dia}`] || (porDia[`${quien}|${dia}`] = { uploaded_by: quien, date: dia, count: 0 });
+      const fila = porDia[`${quien}|${dia}`] || (porDia[`${quien}|${dia}`] = { uploaded_by: quien, date: dia, count: 0, times: [] });
       fila.count++;
+      fila.times.push(new Date(x.creado_at).toISOString());
     });
     const reviews = Object.values(porDia).sort((a, b) => a.date.localeCompare(b.date) || a.uploaded_by.localeCompare(b.uploaded_by));
 
