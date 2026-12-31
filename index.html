@@ -2842,6 +2842,7 @@
         <a class="submenu-link" data-view="facturacion">Facturación</a>
         <a class="submenu-link" data-view="costos">Costos y Gastos</a>
         <a class="submenu-link" data-view="metas-ventas">Metas de ventas</a>
+        <a class="submenu-link" data-view="gasto-ads">Gasto en publicidad</a>
         <a class="submenu-link" data-view="carritos">Carritos de Compra</a>
         <a class="submenu-link" data-view="retransmisiones">Retransmisiones</a>
       </div>
@@ -4437,6 +4438,11 @@
           </table>
         </div>
       </div>
+    </section>
+
+    <!-- ================= GASTO EN PUBLICIDAD (META) ================= -->
+    <section id="view-gasto-ads" class="view-panel hidden">
+      <div id="gastoAdsBody"></div>
     </section>
 
     <!-- ================= METAS DE VENTAS ================= -->
@@ -7041,6 +7047,7 @@ const PERMISSION_GROUPS = [
     { key: 'facturacion', label: 'Facturación' },
     { key: 'costos', label: 'Costos y Gastos' },
     { key: 'metas-ventas', label: 'Metas de ventas y ganancia por tienda (pide la clave de edición)' },
+    { key: 'gasto-ads', label: 'Gasto en publicidad (campañas de Facebook e Instagram)' },
     { key: 'carritos', label: 'Carritos de Compra' },
     { key: 'embudo', label: 'Embudo de compra' },
     { key: 'retransmisiones', label: 'Retransmisiones (mensajes y cupones)' }
@@ -7932,6 +7939,53 @@ if (sessionStorage.getItem('mfs_unlocked') === '1'){
   setTimeout(()=>{ loadGastos(); loadProductos(); }, 200);
 }
 
+// GASTO EN PUBLICIDAD: se lee en vivo de Meta (api/gasto-ads.js); mientras la sección está abierta se renueva sola.
+const GA_TIENDAS = { rumania: 'CDMX Rumania', puebla: 'Puebla', queretaro: 'Querétaro', general: 'Todo México / en línea' };
+const gaPesos = v => '$' + (Number(v) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const gaDia = f => new Date(`${f}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+let gaQuincena = '', gaTurno = 0;
+async function cargarGastoAds(quincena = gaQuincena, forzar = false, silencioso = false) {
+  const cont = document.getElementById('gastoAdsBody');
+  if (!cont) return;
+  gaQuincena = quincena;
+  const turno = ++gaTurno;
+  if (!silencioso) cont.innerHTML = '<div class="panel card">Consultando a Meta…</div>';
+  let d = {}, r = null;
+  try {
+    r = await fetch('/api/gasto-ads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ creds: getSessionCredsParams(), quincena, forzar }) });
+    d = await r.json();
+  } catch (e) {}
+  if (turno !== gaTurno) return;
+  if (!r || !r.ok) {
+    if (silencioso) return; // se queda lo último que se vio, con su hora
+    cont.innerHTML = `<div class="panel card"><h2>${d.codigo === 'sin_token' ? 'Falta conectar Meta' : 'No se pudo leer el gasto'}</h2><p>${escapeHtml(d.error || 'Revisa tu internet e intenta de nuevo.')}</p><button class="btn small" onclick="cargarGastoAds()">Reintentar</button></div>`;
+    return;
+  }
+  const kpi = (l, v, sub) => `<div class="kpi-card"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub}</div></div>`;
+  const tabla = (cab, filas) => `<div class="table-wrap"><table><thead><tr>${cab.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${filas.map(f => `<tr>${f.map(c => `<td>${c}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cab.length}">Sin gasto en esta quincena.</td></tr>`}</tbody></table></div>`;
+  const aviso = t => `<div class="panel card" style="margin-bottom:12px; border:1px solid var(--bad);">⚠️ ${t}</div>`;
+  const parte = v => d.total ? Math.round(v / d.total * 100) + '%' : '—';
+  cont.innerHTML = d.cuentas.map(c => (c.debe_pago ? aviso(`La cuenta <b>${escapeHtml(c.nombre)}</b> tiene un pago pendiente con Meta. Mientras no se pague, sus anuncios pueden estar detenidos.`) : '')
+      + (c.error ? aviso(`La cuenta <b>${escapeHtml(c.nombre)}</b> no está en el total: ${escapeHtml(c.error)}`) : '')).join('') + `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+      <select aria-label="Quincena" onchange="cargarGastoAds(this.value)" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary);">${d.quincenas.map(q => `<option value="${q.quincena}"${q.quincena === d.quincena ? ' selected' : ''}>Del ${gaDia(q.desde)} al ${gaDia(q.hasta)}</option>`).join('')}</select>
+      <span class="rt-muted">Actualizado a las ${new Date(d.actualizado_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} <button class="btn small" onclick="cargarGastoAds(gaQuincena, true)">Actualizar</button></span>
+    </div>
+    <div class="kpis">
+      ${kpi(d.en_curso ? 'Gastado en esta quincena' : 'Gastado en la quincena', gaPesos(d.total), `Del ${gaDia(d.desde)} al ${gaDia(d.en_curso ? d.hoy : d.hasta)}`)}
+      ${kpi('Gastado hoy', gaPesos(d.gasto_hoy), gaDia(d.hoy))}
+      ${kpi('Promedio por día', gaPesos(d.promedio_dia), 'En la quincena elegida')}
+    </div>
+    <div class="panel card" style="margin:16px 0;"><h2>Por tienda</h2>${tabla(['Tienda', 'Gasto', 'Parte del total'], d.tiendas.map(t => [GA_TIENDAS[t.tienda], gaPesos(t.gasto), parte(t.gasto)]))}</div>
+    <div class="panel card" style="margin-bottom:16px;"><h2>Por campaña</h2>${tabla(['Campaña', 'Tienda', 'Gasto'], d.campanas.map(c => [escapeHtml(c.nombre), GA_TIENDAS[c.tienda], gaPesos(c.gasto)]))}</div>
+    <div class="panel card" style="margin-bottom:16px;"><h2>Últimas quincenas</h2>${tabla(['Quincena', 'Gasto'], d.quincenas.map(q => [`Del ${gaDia(q.desde)} al ${gaDia(q.hasta)}`, gaPesos(q.gasto)]))}</div>
+    <p class="rt-muted">Meta actualiza el gasto cada 15 minutos y puede ajustarlo unos días después. Es el gasto que reporta el Administrador de anuncios; tu factura puede sumar impuestos. La tienda se toma del nombre de la campaña.</p>`;
+}
+setInterval(() => {
+  const v = document.getElementById('view-gasto-ads');
+  if (v && !v.classList.contains('hidden') && document.visibilityState === 'visible' && document.querySelector('#gastoAdsBody .kpis')) cargarGastoAds(gaQuincena, false, true);
+}, 5 * 60000 + 5000);
+
 // METAS DE VENTAS: las cifras y el resultado de cada mes los calcula la base (docs/supabase-metas-ventas.sql)
 const METAS_RESULTADO = {
   rentable: ['ok', 'Rentable'],
@@ -8640,6 +8694,7 @@ function switchView(viewName) {
     personal: ['Personal & Cajeros', 'Gestión de Equipo'],
     'fotos-comision': ['Fotos de tienda', 'Estado y limpieza de cada tienda, todos los días'],
     costos: ['Costos & Gastos', 'Control de Gastos'],
+    'gasto-ads': ['Gasto en publicidad', 'Lo que llevas gastado en campañas de Facebook e Instagram'],
     'metas-ventas': ['Metas de ventas', 'Cuánto hay que vender para ganar y cómo cerró cada mes'],
     configuracion: ['Configuración del Ticket POS', 'Personalización de comprobantes'],
     'param-tienda-general': ['Parámetros de la Tienda', 'General, pagos por transferencia y contacto'],
@@ -8673,6 +8728,7 @@ function switchView(viewName) {
   if (viewName === 'personal' || viewName === 'param-avanzados-equipo') loadPersonalFromAPI();
   if (viewName === 'fotos-comision') fcCargarHistorial();
   if (viewName === 'metas-ventas') cargarMetasVentas();
+  if (viewName === 'gasto-ads') cargarGastoAds();
   if (viewName === 'proveedores') loadSuppliersFromAPI();
   if (viewName === 'direcciones') loadDirecciones(0);
   if (viewName === 'competencia') loadCompetenciaView();
