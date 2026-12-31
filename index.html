@@ -2820,6 +2820,7 @@
         <a class="submenu-link active" data-view="dashboard">Resumen de ventas</a>
         <a class="submenu-link" data-view="comportamiento">Comportamiento en la tienda</a>
         <a class="submenu-link" data-view="informe-ventas">Informe de Ventas</a>
+        <a class="submenu-link" data-view="comparar-ventas">Comparar con el año pasado</a>
         <a class="submenu-link" data-view="embudo">Embudo de compra</a>
       </div>
     </div>
@@ -4438,6 +4439,11 @@
           </table>
         </div>
       </div>
+    </section>
+
+    <!-- ================= VENTAS CONTRA EL AÑO PASADO ================= -->
+    <section id="view-comparar-ventas" class="view-panel hidden">
+      <div id="compararVentasBody"></div>
     </section>
 
     <!-- ================= GASTO EN PUBLICIDAD (META) ================= -->
@@ -7042,6 +7048,7 @@ const PERMISSION_GROUPS = [
   { group: 'Vender', items: [
     { key: 'pos', label: 'Sistema POS' },
     { key: 'informe-ventas', label: 'Informe de Ventas' },
+    { key: 'comparar-ventas', label: 'Comparar ventas con el año pasado (todas las tiendas)' },
     { key: 'pedidos', label: 'Pedidos' },
     { key: 'envios', label: 'Envíos & Skydropx' },
     { key: 'facturacion', label: 'Facturación' },
@@ -7939,6 +7946,74 @@ if (sessionStorage.getItem('mfs_unlocked') === '1'){
   setTimeout(()=>{ loadGastos(); loadProductos(); }, 200);
 }
 
+// VENTAS CONTRA EL AÑO PASADO (api/ventas-comparar.js; el cálculo está en la base).
+const CV_TIENDAS = { rumania: 'CDMX Rumania', puebla: 'Puebla', queretaro: 'Querétaro' };
+let cvDatos = null, cvTienda = '', cvTurno = 0;
+async function cargarCompararVentas(anio) {
+  const cont = document.getElementById('compararVentasBody');
+  if (!cont) return;
+  const turno = ++cvTurno;
+  cont.innerHTML = '<div class="panel card">Sumando las ventas…</div>';
+  let d = {}, r = null;
+  try {
+    r = await fetch('/api/ventas-comparar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ creds: getSessionCredsParams(), anio }) });
+    d = await r.json();
+  } catch (e) {}
+  if (turno !== cvTurno) return;
+  if (!r || !r.ok) {
+    cont.innerHTML = `<div class="panel card"><h2>No se pudo comparar</h2><p>${escapeHtml(d.error || 'Revisa tu internet e intenta de nuevo.')}</p><button class="btn small" onclick="cargarCompararVentas()">Reintentar</button></div>`;
+    return;
+  }
+  cvDatos = d;
+  cvPintar();
+}
+// Cambio en %, con color. Sin ventas el año pasado no hay porcentaje.
+function cvCambio(ahora, antes) {
+  if (!antes) return '—';
+  const p = Math.round((ahora - antes) / antes * 100);
+  return `<span style="font-weight:700; color:var(${p < 0 ? '--bad' : p > 0 ? '--good' : '--text-secondary'});">${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p)}%</span>`;
+}
+function cvPintar() {
+  const d = cvDatos, cont = document.getElementById('compararVentasBody');
+  if (!d || !cont) return;
+  const [anioHoy, mesHoy, diaHoy] = d.hoy.split('-').map(Number);
+  const enCurso = d.anio === anioHoy, previo = d.anio - 1;
+  const sumar = filas => filas.reduce((t, f) => { ['venta', 'n', 'previa', 'n_previa', 'previa_corte', 'n_previa_corte'].forEach(k => { t[k] += Number(f[k]) || 0; }); return t; }, { venta: 0, n: 0, previa: 0, n_previa: 0, previa_corte: 0, n_previa_corte: 0 });
+  const deTienda = t => d.meses.filter(f => !t || f.tienda === t);
+  const total = sumar(deTienda(cvTienda));
+  const nombreMes = m => { const t = new Date(d.anio, m - 1, 1).toLocaleDateString('es-MX', { month: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const kpi = (l, v, sub) => `<div class="kpi-card"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub}</div></div>`;
+  const prom = (v, n) => n ? v / n : 0;
+  const pAhora = prom(total.venta, total.n), pAntes = prom(total.previa_corte, total.n_previa_corte);
+  const tabla = (cab, filas) => `<div class="table-wrap"><table><thead><tr>${cab.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${filas.map(f => `<tr>${f.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const estilo = 'padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary);';
+  const meses = Array.from({ length: 12 }, (_, i) => i + 1).map(m => {
+    const f = sumar(deTienda(cvTienda).filter(x => x.mes === m));
+    if (enCurso && m > mesHoy) return [nombreMes(m), metasPesos(f.previa), '—', '—', '—'];
+    const parcial = enCurso && m === mesHoy;
+    const dif = f.venta - f.previa_corte;
+    return [nombreMes(m) + (parcial ? ` <span class="rt-muted">(del 1 al ${diaHoy})</span>` : ''), metasPesos(f.previa_corte), `<b>${metasPesos(f.venta)}</b>`, `${dif > 0 ? '+' : ''}${metasPesos(dif)}`, cvCambio(f.venta, f.previa_corte)];
+  });
+  const dif = total.venta - total.previa_corte;
+  meses.push(['<b>Total</b>', `<b>${metasPesos(total.previa_corte)}</b>`, `<b>${metasPesos(total.venta)}</b>`, `<b>${dif > 0 ? '+' : ''}${metasPesos(dif)}</b>`, cvCambio(total.venta, total.previa_corte)]);
+  const grandes = d.grandes.filter(g => !cvTienda || g.tienda === cvTienda);
+  const anios = Array.from({ length: anioHoy - 2024 }, (_, i) => anioHoy - i);
+  cont.innerHTML = `
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+      <select aria-label="Año" onchange="cargarCompararVentas(Number(this.value))" style="${estilo}">${anios.map(a => `<option value="${a}"${a === d.anio ? ' selected' : ''}>${a} contra ${a - 1}</option>`).join('')}</select>
+      <select aria-label="Tienda" onchange="cvTienda = this.value; cvPintar();" style="${estilo}"><option value="">Las 3 tiendas</option>${Object.entries(CV_TIENDAS).map(([k, v]) => `<option value="${k}"${k === cvTienda ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    </div>
+    <div class="kpis">
+      ${kpi(`Ventas ${d.anio}`, metasPesos(total.venta), `${previo}: ${metasPesos(total.previa_corte)} · ${cvCambio(total.venta, total.previa_corte)}`)}
+      ${kpi('Número de ventas', total.n.toLocaleString('es-MX'), `${previo}: ${total.n_previa_corte.toLocaleString('es-MX')} · ${cvCambio(total.n, total.n_previa_corte)}`)}
+      ${kpi('Venta promedio', metasPesos(pAhora), `${previo}: ${metasPesos(pAntes)} · ${cvCambio(pAhora, pAntes)}`)}
+    </div>
+    ${cvTienda ? '' : `<div class="panel card" style="margin:16px 0;"><h2>Por tienda</h2>${tabla(['Tienda', previo, d.anio, 'Diferencia', 'Cambio'], Object.keys(CV_TIENDAS).map(t => { const f = sumar(deTienda(t)), x = f.venta - f.previa_corte; return [CV_TIENDAS[t], metasPesos(f.previa_corte), `<b>${metasPesos(f.venta)}</b>`, `${x > 0 ? '+' : ''}${metasPesos(x)}`, cvCambio(f.venta, f.previa_corte)]; }))}</div>`}
+    <div class="panel card" style="margin:16px 0;"><h2>Mes por mes</h2>${tabla(['Mes', previo, d.anio, 'Diferencia', 'Cambio'], meses)}</div>
+    ${grandes.length ? `<div class="panel card" style="margin-bottom:16px;"><h2>Ventas de $10,000 o más</h2><p class="rt-muted">Unas pocas ventas grandes pueden hacer que un mes se vea mejor o peor de lo normal.</p>${tabla(['Fecha', 'Tienda', 'Folio', 'Monto'], grandes.map(g => [new Date(g.fecha + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }), CV_TIENDAS[g.tienda], escapeHtml(g.folio), metasPesos(g.monto)]))}</div>` : ''}
+    <p class="rt-muted">${enCurso ? 'Los dos años se comparan hasta el mismo día. ' : ''}Son ventas de mostrador, no ganancia: no incluye la tienda en línea, las ventas canceladas ni el material para decoraciones.</p>`;
+}
+
 // GASTO EN PUBLICIDAD: se lee en vivo de Meta (api/gasto-ads.js); mientras la sección está abierta se renueva sola.
 const GA_TIENDAS = { rumania: 'CDMX Rumania', puebla: 'Puebla', queretaro: 'Querétaro', general: 'Todo México / en línea' };
 const gaPesos = v => '$' + (Number(v) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -8670,6 +8745,7 @@ function switchView(viewName) {
   // Update header text
   const titles = {
     pos: ['Sistema POS', 'Punto de Venta en Vivo'],
+    'comparar-ventas': ['Comparar ventas', 'Este año contra el año pasado, mes por mes y por tienda'],
     'informe-ventas': ['Informe de Ventas', 'Tendencia y métodos de pago'],
     dashboard: ['Estadísticas & Tablero', 'Resumen de Ventas'],
     comportamiento: ['Comportamiento en la tienda', 'Cómo navegan los clientes (Microsoft Clarity + datos propios)'],
@@ -8743,6 +8819,7 @@ function switchView(viewName) {
   if (viewName === 'bodegas') { renderInventarioTable(); renderLowStockByStoreCard(); if (!realStockLoaded) loadRealStockData().then(() => { renderInventarioTable(); renderLowStockByStoreCard(); }); }
   if (viewName === 'dashboard') { checkNegativeStockWarning(); loadStoreToggles(); }
   if (viewName === 'informe-ventas') loadInformeVentas();
+  if (viewName === 'comparar-ventas') cargarCompararVentas();
   if (viewName === 'param-avanzados-correo') switchCorreoTab('smtp');
   if (viewName === 'param-avanzados-rendimiento') switchRendimientoTab('cache');
   if (viewName === 'param-avanzados-pixel') renderMetaPixelAdminForm();
