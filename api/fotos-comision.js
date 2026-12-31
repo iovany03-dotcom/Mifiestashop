@@ -1,12 +1,11 @@
-// Vercel serverless function: fotos de tienda para la comisión quincenal del personal.
-// Calendario en lib/fotos-comision.js (aviso un día antes del pago; si la quincena cae en domingo,
-// el pago es el sábado y el aviso el viernes).
+// Vercel serverless function: fotos diarias del estado y limpieza de la tienda (cuentan para la comisión).
+// Calendario en lib/fotos-comision.js: aviso diario; la revisión se agrupa por quincena.
 //
 //   POST { accion: 'estado', creds }                        aviso del día para quien tiene sesión
 //   POST { accion: 'subir', creds, sucursal?, archivo }     una foto (JPG/PNG/WEBP en base64)
-//   POST { accion: 'quitar', creds, path }                  quita una foto propia mientras está abierto
-//   POST { accion: 'historial', creds, periodo?, sucursal? } (admin o permiso 'fotos-comision')
-//   POST { accion: 'revisar', creds, id, estado, nota? }    aprobar / rechazar (mismo permiso)
+//   POST { accion: 'quitar', creds, path }                  quita una foto propia de hoy
+//   POST { accion: 'historial', creds, quincena?, sucursal? } (admin o permiso 'fotos-comision')
+//   POST { accion: 'revisar', creds, id, estado, nota? }    aprobar / rechazar (mismo permiso); ids: [..] para varias
 //
 // Las fotos se guardan en el bucket privado "fotos-comision" y se ven con ligas firmadas.
 // La sucursal es la que tiene ligada la persona en Personal / Equipo; si tiene "Todas", la elige.
@@ -72,14 +71,13 @@ async function estado(req, s) {
   const out = { hoy, abierta, proxima: cal.proxima(hoy), sucursales: cal.SUCURSALES, puede_revisar: puedeRevisar(s), empleado: null, envios: [] };
   if (emp) {
     out.empleado = { id: emp.id, nombre: emp.nombre, sucursal_fija: cal.sucursalDeBodega(emp.bodega_asignada) };
-    if (abierta) out.envios = await conLigas(await miRegistro(abierta.periodo, emp.id));
+    out.envios = await conLigas(await miRegistro(abierta.periodo, emp.id));
   }
   return out;
 }
 
 async function subir(req, body) {
   const abierta = cal.ventanaAbierta(cal.hoyMx());
-  if (!abierta) throw new HttpError(400, 'Hoy no está abierta la entrega de fotos. Se abre un día antes de la quincena.');
   const emp = await empleadoDe(req);
   if (!emp) throw new HttpError(403, 'Solo el personal de tienda sube fotos (entra con tu usuario, no como administrador).');
   const fija = cal.sucursalDeBodega(emp.bodega_asignada);
@@ -91,8 +89,8 @@ async function subir(req, body) {
   if (!buf.length || buf.length > MAX_BYTES) throw new HttpError(400, 'La foto está vacía o pesa más de 3 MB.');
 
   const actuales = (await miRegistro(abierta.periodo, emp.id)).find(f => f.sucursal === sucursal);
-  if (actuales && (actuales.archivos || []).length >= MAX_FOTOS) throw new HttpError(400, `Máximo ${MAX_FOTOS} fotos por quincena.`);
-  if (actuales && actuales.estado === 'aprobado') throw new HttpError(400, 'Tus fotos de esta quincena ya se aprobaron.');
+  if (actuales && (actuales.archivos || []).length >= MAX_FOTOS) throw new HttpError(400, `Máximo ${MAX_FOTOS} fotos por día.`);
+  if (actuales && actuales.estado === 'aprobado') throw new HttpError(400, 'Tus fotos de hoy ya se aprobaron.');
 
   const path = `${abierta.periodo}/${sucursal}/${emp.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${TIPOS[a.media_type]}`;
   const k = llave();
@@ -112,11 +110,10 @@ async function subir(req, body) {
 
 async function quitar(req, body) {
   const abierta = cal.ventanaAbierta(cal.hoyMx());
-  if (!abierta) throw new HttpError(400, 'La entrega de esta quincena ya cerró.');
   const emp = await empleadoDe(req);
   if (!emp) throw new HttpError(403, 'Sin usuario de tienda.');
   const fila = (await miRegistro(abierta.periodo, emp.id)).find(f => (f.archivos || []).some(a => a.path === body.path));
-  if (!fila) throw new HttpError(404, 'No se encontró la foto.');
+  if (!fila) throw new HttpError(404, 'Solo se pueden quitar las fotos de hoy.');
   if (fila.estado === 'aprobado') throw new HttpError(400, 'Ya se aprobaron; no se pueden quitar.');
   await sb(`/rest/v1/fotos_comision?id=eq.${fila.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({ archivos: fila.archivos.filter(a => a.path !== body.path), actualizado_at: new Date().toISOString() }) });
@@ -127,18 +124,31 @@ async function quitar(req, body) {
 async function historial(s, body) {
   if (!puedeRevisar(s)) throw new HttpError(403, 'Tu usuario no tiene permiso para ver las fotos de comisión.');
   const filtros = [];
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(body.periodo || ''))) filtros.push(`periodo=eq.${body.periodo}`);
+  const esFecha = v => /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(v || ''));
+  const hoy = cal.hoyMx();
+  const actual = cal.quincenaDe(hoy).quincena;
+  const q = cal.quincenaDe(esFecha(body.quincena) ? body.quincena : esFecha(body.periodo) ? body.periodo : hoy);
+  filtros.push(`periodo=gte.${q.desde}`, `periodo=lte.${q.hasta}`);
   if (cal.SUCURSALES[body.sucursal]) filtros.push(`sucursal=eq.${body.sucursal}`);
-  const filas = await sb(`/rest/v1/fotos_comision?select=*${filtros.map(f => '&' + f).join('')}&order=periodo.desc,sucursal.asc,empleado.asc&limit=300`);
-  const periodos = await sb('/rest/v1/fotos_comision?select=periodo&order=periodo.desc&limit=1000');
-  return { filas: await conLigas(filas || []), periodos: [...new Set((periodos || []).map(p => p.periodo))], sucursales: cal.SUCURSALES };
+  const filas = await sb(`/rest/v1/fotos_comision?select=*${filtros.map(f => '&' + f).join('')}&order=sucursal.asc,empleado.asc,periodo.desc&limit=300`);
+  const [periodos, equipo] = await Promise.all([
+    sb('/rest/v1/fotos_comision?select=periodo&order=periodo.desc&limit=1000'),
+    sb('/rest/v1/personal_equipo?select=id,nombre,bodega_asignada&estado=eq.Activo&order=nombre.asc')
+  ]);
+  const quincenas = [...new Set([actual, ...(periodos || []).map(p => cal.quincenaDe(p.periodo).quincena)])].sort().reverse();
+  return {
+    filas: await conLigas(filas || []), quincena: q.quincena, pago: q.pago, hoy, quincenas, periodos: quincenas, inicio_diario: cal.INICIO_DIARIO,
+    dias: cal.diasEsperados(q.quincena, hoy),
+    equipo: (equipo || []).map(e => ({ id: e.id, nombre: e.nombre, sucursal: cal.sucursalDeBodega(e.bodega_asignada) })),
+    sucursales: cal.SUCURSALES
+  };
 }
 
 async function revisar(s, body) {
   if (!puedeRevisar(s)) throw new HttpError(403, 'Tu usuario no tiene permiso para revisar las fotos.');
-  const id = Number(body.id);
-  if (!Number.isSafeInteger(id) || !['aprobado', 'rechazado', 'enviado'].includes(body.estado)) throw new HttpError(400, 'Datos incompletos.');
-  await sb(`/rest/v1/fotos_comision?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' },
+  const ids = (Array.isArray(body.ids) ? body.ids : [body.id]).map(Number);
+  if (!ids.length || ids.length > 40 || !ids.every(n => Number.isSafeInteger(n) && n > 0) || !['aprobado', 'rechazado', 'enviado'].includes(body.estado)) throw new HttpError(400, 'Datos incompletos.');
+  await sb(`/rest/v1/fotos_comision?id=in.(${ids.join(',')})`, { method: 'PATCH', headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({ estado: body.estado, nota: String(body.nota || '').slice(0, 300) || null, revisado_por: s.nombre, revisado_at: new Date().toISOString() }) });
   return { ok: true };
 }

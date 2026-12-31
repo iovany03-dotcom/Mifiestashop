@@ -3,33 +3,18 @@ const test = require('node:test'), assert = require('node:assert/strict');
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'sr';
 const cal = require('../lib/fotos-comision.js');
 
-test('calendario: aviso un día antes del pago; si el 15 es domingo, pago sábado y aviso viernes', () => {
-  assert.deepEqual(cal.calendarioDe('2026-12-15'), { periodo: '2026-12-15', pago: '2026-12-15', aviso: '2026-12-14' }); // martes
-  assert.deepEqual(cal.calendarioDe('2026-11-15'), { periodo: '2026-11-15', pago: '2026-11-14', aviso: '2026-11-13' }); // domingo
-  assert.deepEqual(cal.calendarioDe('2026-08-15'), { periodo: '2026-08-15', pago: '2026-08-15', aviso: '2026-08-14' }); // sábado: se paga el sábado
-  assert.deepEqual(cal.calendarioDe('2027-03-15'), { periodo: '2027-03-15', pago: '2027-03-15', aviso: '2027-03-14' }); // lunes: aviso domingo 14
-});
-
-test('fin de mes: 31 -> aviso 30; 30 -> aviso 29; febrero en su último día; domingo -> sábado y viernes', () => {
-  assert.deepEqual(cal.calendarioDe('2026-12-31'), { periodo: '2026-12-31', pago: '2026-12-31', aviso: '2026-12-30' }); // jueves
-  assert.equal(cal.ventanaAbierta('2026-11-29').periodo, '2026-11-30');   // lunes 30
-  assert.equal(cal.ventanaAbierta('2026-11-28'), null);
-  assert.equal(cal.ventanaAbierta('2027-02-27').periodo, '2027-02-28');   // domingo 28 -> pago sábado 27
-  assert.deepEqual(cal.calendarioDe('2027-02-28'), { periodo: '2027-02-28', pago: '2027-02-27', aviso: '2027-02-26' });
-  assert.deepEqual(cal.calendarioDe('2027-01-31'), { periodo: '2027-01-31', pago: '2027-01-30', aviso: '2027-01-29' }); // domingo 31
-  assert.equal(cal.ventanaAbierta('2027-01-29').periodo, '2027-01-31');
-  assert.equal(cal.proxima('2026-11-16').periodo, '2026-11-30');
-});
-
-test('ventana: abierta del aviso al pago, cerrada el resto del mes', () => {
-  assert.equal(cal.ventanaAbierta('2026-12-13'), null);
-  assert.equal(cal.ventanaAbierta('2026-12-14').periodo, '2026-12-15');
-  assert.equal(cal.ventanaAbierta('2026-12-15').periodo, '2026-12-15');
-  assert.equal(cal.ventanaAbierta('2026-12-16'), null);
-  assert.equal(cal.ventanaAbierta('2026-11-13').pago, '2026-11-14');
-  assert.equal(cal.ventanaAbierta('2026-11-15'), null, 'el domingo ya pasó el pago');
-  assert.equal(cal.proxima('2026-12-20').periodo, '2026-12-31');
+test('diario: la entrega abierta siempre es la de hoy, y dice a qué quincena pertenece', () => {
+  assert.deepEqual(cal.ventanaAbierta('2027-01-05'), { periodo: '2027-01-05', quincena: '2027-01-15', pago: '2027-01-15' });
+  assert.deepEqual(cal.ventanaAbierta('2027-01-16'), { periodo: '2027-01-16', quincena: '2027-01-31', pago: '2027-01-30' }); // domingo 31 -> sábado
+  assert.equal(cal.quincenaDe('2027-02-20').hasta, '2027-02-28');
+  assert.equal(cal.calendarioDe('2026-11-15').pago, '2026-11-14');
   assert.equal(cal.proxima('2027-01-01').periodo, '2027-01-15');
+});
+
+test('días esperados: lunes a sábado, hasta hoy, y nada antes de empezar el registro diario', () => {
+  assert.deepEqual(cal.diasEsperados('2026-12-31', '2026-12-31'), ['2026-12-31']);
+  assert.deepEqual(cal.diasEsperados('2027-01-15', '2027-01-04'), ['2027-01-02', '2027-01-04']); // 1 = Año Nuevo, 3 = domingo
+  assert.deepEqual(cal.diasEsperados('2026-12-15', '2026-12-31'), []);
 });
 
 test('hora de CDMX: a las 11 pm del 13 en CDMX (5 am UTC del 14) sigue siendo 13', () => {
@@ -69,16 +54,16 @@ test('subir: con la ventana abierta se guarda con la sucursal ligada a la person
   const r = res();
   await handler()({ method: 'POST', body: { accion: 'subir', creds, sucursal: 'rumania', archivo: FOTO } }, r);
   assert.equal(r.code, 200, JSON.stringify(r.data));
-  assert.deepEqual(r.data, { ok: true, periodo: '2026-12-15', sucursal: 'puebla' }, 'la sucursal ligada manda sobre la elegida');
-  assert.ok(ll.some(c => c.u.includes('/storage/v1/object/fotos-comision/2026-12-15/puebla/7-')));
+  assert.deepEqual(r.data, { ok: true, periodo: '2026-12-14', sucursal: 'puebla' }, 'la sucursal ligada manda sobre la elegida');
+  assert.ok(ll.some(c => c.u.includes('/storage/v1/object/fotos-comision/2026-12-14/puebla/7-')));
   const alta = ll.find(c => c.u.endsWith('/rest/v1/fotos_comision') && c.opts.method === 'POST');
   assert.equal(JSON.parse(alta.opts.body).sucursal, 'puebla');
 });
 
-test('subir: fuera de la ventana no deja; con "Todas" pide elegir sucursal; el admin no sube', async () => {
-  mock({ hoy: '2026-12-10', empleado: { id: 7, nombre: 'Ana', bodega_asignada: 'Puebla' } });
+test('subir: cualquier día deja; con "Todas" pide elegir sucursal; el admin no sube', async () => {
+  mock({ hoy: '2027-01-06', empleado: { id: 7, nombre: 'Ana', bodega_asignada: 'Puebla' } });
   let r = res(); await handler()({ method: 'POST', body: { accion: 'subir', creds, archivo: FOTO } }, r);
-  assert.equal(r.code, 400); assert.match(r.data.error, /no está abierta/);
+  assert.equal(r.code, 200); assert.equal(r.data.periodo, '2027-01-06');
   mock({ hoy: '2026-12-14', empleado: { id: 8, nombre: 'Lu', bodega_asignada: 'Todas' } });
   r = res(); await handler()({ method: 'POST', body: { accion: 'subir', creds, archivo: FOTO } }, r);
   assert.equal(r.code, 400); assert.match(r.data.error, /Elige la sucursal/);
@@ -94,4 +79,14 @@ test('historial: solo admin o quien tiene el permiso fotos-comision', async () =
   mock({ hoy: '2026-12-14', empleado: null, registros: [{ id: 1, periodo: '2026-12-15', empleado: 'Ana', sucursal: 'puebla', archivos: [{ path: 'a.jpg' }], estado: 'enviado' }] });
   r = res(); await handler()({ method: 'POST', body: { accion: 'historial', creds: { p_admin_password: 'x' } } }, r);
   assert.equal(r.code, 200); assert.equal(r.data.filas.length, 1);
+});
+
+test('historial por quincena y aprobar varios días de una vez', async () => {
+  const ll = mock({ hoy: '2027-01-06', empleado: null, registros: [{ id: 1, periodo: '2027-01-05', empleado_id: 7, empleado: 'Ana', sucursal: 'puebla', archivos: [{ path: 'a.jpg' }], estado: 'enviado' }] });
+  let r = res(); await handler()({ method: 'POST', body: { accion: 'historial', creds: {} } }, r);
+  assert.equal(r.data.quincena, '2027-01-15'); assert.equal(r.data.dias.length, 4);
+  assert.ok(ll.some(c => c.u.includes('periodo=gte.2027-01-01&periodo=lte.2027-01-15')));
+  r = res(); await handler()({ method: 'POST', body: { accion: 'revisar', creds: {}, ids: [1, 2], estado: 'aprobado' } }, r);
+  assert.equal(r.code, 200); assert.ok(ll.some(c => c.u.endsWith('id=in.(1,2)')));
+  for (const mal of [{ ids: [] }, { ids: ['1)or(1'] }, {}]) { r = res(); await handler()({ method: 'POST', body: { accion: 'revisar', creds: {}, estado: 'aprobado', ...mal } }, r); assert.equal(r.code, 400); }
 });

@@ -4407,11 +4407,11 @@
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
           <div>
-            <h3 style="margin:0;">Fotos de tienda por quincena</h3>
-            <p style="margin:4px 0 0; font-size:13px; color:var(--text-secondary);">El aviso para subirlas sale un día antes del pago: el 14 y el 29 o 30 (un día antes del último del mes). Si la quincena cae en domingo, se paga el sábado y el aviso sale el viernes. Aquí se revisan por sucursal y persona para pagar la comisión.</p>
+            <h3 style="margin:0;">Fotos diarias de tienda: estado y limpieza</h3>
+            <p style="margin:4px 0 0; font-size:13px; color:var(--text-secondary);">A cada persona del equipo le sale todos los días el aviso para subir las fotos de su tienda, y solo puede subir las de ese día. Aquí se revisan por quincena, para pagar la comisión. El domingo, el 1 de enero y el 25 de diciembre no cuentan como falta.</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <select id="fcFiltroPeriodo" onchange="fcCargarHistorial()" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary);"><option value="">Todas las quincenas</option></select>
+            <select id="fcFiltroPeriodo" onchange="fcCargarHistorial()" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary);"><option value="">Quincena actual</option></select>
             <select id="fcFiltroSucursal" onchange="fcCargarHistorial()" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary);"><option value="">Todas las sucursales</option><option value="rumania">CDMX Rumania</option><option value="puebla">Puebla</option><option value="queretaro">Querétaro</option></select>
           </div>
         </div>
@@ -8638,7 +8638,7 @@ function switchView(viewName) {
     proveedores: ['Proveedores', 'Directorio de Insumos'],
     facturacion: ['Facturación CFDI', 'Comprobantes Emitidos'],
     personal: ['Personal & Cajeros', 'Gestión de Equipo'],
-    'fotos-comision': ['Fotos de tienda', 'Comisión quincenal del equipo por sucursal'],
+    'fotos-comision': ['Fotos de tienda', 'Estado y limpieza de cada tienda, todos los días'],
     costos: ['Costos & Gastos', 'Control de Gastos'],
     'metas-ventas': ['Metas de ventas', 'Cuánto hay que vender para ganar y cómo cerró cada mes'],
     configuracion: ['Configuración del Ticket POS', 'Personalización de comprobantes'],
@@ -19123,9 +19123,9 @@ async function handleAdminLogin() {
 }
 
 let datosPanelCargados = false;
-// ---- Fotos de tienda para la comisión quincenal (api/fotos-comision.js) ----
-// Un día antes del pago de cada quincena (15 y último del mes; si cae en domingo se paga el sábado y el aviso es el viernes) a cada persona del
-// equipo le sale arriba del panel el aviso para adjuntar las fotos de su tienda. Se guardan con la
+// ---- Fotos diarias del estado y limpieza de la tienda (api/fotos-comision.js) ----
+// Todos los días, a cada persona del equipo le sale arriba del panel el aviso para subir las fotos de su tienda
+// (solo las de ese día). Cuentan para su comisión y se revisan por quincena. Se guardan con la
 // sucursal que tiene ligada en Personal / Equipo (si tiene "Todas", la elige al subir).
 let fcEstado = null;
 async function fcApi(accion, datos = {}) {
@@ -19158,12 +19158,11 @@ function fcPintarAviso() {
   const st = fcEstado;
   if (!caja || !st || !st.abierta || !st.empleado) { caja && caja.classList.add('hidden'); return; }
   const n = (st.envios || []).reduce((t, f) => t + (f.archivos || []).length, 0);
-  const esPago = st.hoy === st.abierta.pago;
   caja.className = '';
   caja.style.cssText = `margin:0 0 16px; padding:14px 16px; border-radius:12px; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; ${n ? 'background:rgba(22,163,74,0.10); border:1px solid rgba(22,163,74,0.4);' : 'background:rgba(211,0,123,0.10); border:2px solid #d3007b;'}`;
   caja.innerHTML = `<div style="min-width:0;">
-      <div style="font-weight:800; font-size:15px;">${n ? '✅ Ya enviaste ' + n + (n === 1 ? ' foto' : ' fotos') + ' de tu tienda' : '📸 Adjunta las fotos de tu tienda para tu comisión'}</div>
-      <div style="font-size:13px; color:var(--text-secondary); margin-top:2px;">Quincena que se paga el ${escapeHtml(fcFechaLarga(st.abierta.pago))}. ${esPago ? '<b>Hoy es el último día para subirlas.</b>' : 'Puedes subirlas hoy y mañana.'}</div>
+      <div style="font-weight:800; font-size:15px;">${n ? '✅ Ya enviaste ' + n + (n === 1 ? ' foto' : ' fotos') + ' de tu tienda hoy' : '📸 Sube las fotos de hoy: estado y limpieza de tu tienda'}</div>
+      <div style="font-size:13px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(fcFechaLarga(st.hoy))}. ${n ? 'Se suben todos los días.' : 'Son todos los días y cuentan para tu comisión. <b>Solo puedes subirlas hoy.</b>'}</div>
     </div>
     <button class="btn ${n ? '' : 'primary'}" onclick="fcAbrirModal()">${n ? 'Ver o agregar fotos' : 'Subir fotos'}</button>`;
 }
@@ -19184,8 +19183,8 @@ function fcAbrirModal() {
   const opciones = Object.entries(st.sucursales || {}).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join('');
   const fotos = (st.envios || []).flatMap(f => (f.archivos || []).map(a => ({ ...a, sucursal: f.sucursal, estado: f.estado })));
   m.innerHTML = `<div class="card" style="max-width:560px; width:100%; max-height:90vh; overflow:auto;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;"><h3 style="margin:0;">Fotos de tu tienda</h3><button class="btn small" onclick="fcCerrarModal()">✕</button></div>
-    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px;">Quincena que se paga el ${escapeHtml(fcFechaLarga(st.abierta.pago))}. Toma fotos claras de exhibición, anaqueles y mostrador.</p>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;"><h3 style="margin:0;">Fotos de tu tienda de hoy</h3><button class="btn small" onclick="fcCerrarModal()">✕</button></div>
+    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px;">${escapeHtml(fcFechaLarga(st.hoy))}. Toma fotos claras de la entrada, piso, anaqueles, exhibición y mostrador, donde se vea que está limpio y ordenado.</p>
     <label style="font-size:13px; font-weight:600; display:block; margin-bottom:10px;">Sucursal:
       ${fija ? `<b>${escapeHtml(st.sucursales[fija])}</b>` : `<select id="fcSucursal" style="margin-left:6px; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-primary);"><option value="">Elige…</option>${opciones}</select>`}
     </label>
@@ -19193,7 +19192,7 @@ function fcAbrirModal() {
     <button class="btn primary" id="fcBtnSubir" onclick="fcSubir()">Subir fotos</button>
     <div id="fcProgreso" style="font-size:13px; margin-top:8px; color:var(--text-secondary);"></div>
     <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:8px; margin-top:14px;">
-      ${fotos.map(a => `<div style="position:relative;"><a href="${escapeHtml(a.url || '#')}" target="_blank" rel="noopener"><img src="${escapeHtml(a.url || '')}" alt="Foto de tienda" style="width:100%; aspect-ratio:1; object-fit:cover; border-radius:8px; border:1px solid var(--border);"></a>${a.estado !== 'aprobado' ? `<button class="btn small" title="Quitar" style="position:absolute; top:4px; right:4px; padding:2px 6px;" onclick="fcQuitar('${escapeHtml(a.path)}')">✕</button>` : ''}</div>`).join('') || '<p style="font-size:13px; color:var(--text-muted); grid-column:1/-1;">Todavía no has subido fotos.</p>'}
+      ${fotos.map(a => `<div style="position:relative;"><a href="${escapeHtml(a.url || '#')}" target="_blank" rel="noopener"><img src="${escapeHtml(a.url || '')}" alt="Foto de tienda" style="width:100%; aspect-ratio:1; object-fit:cover; border-radius:8px; border:1px solid var(--border);"></a>${a.estado !== 'aprobado' ? `<button class="btn small" title="Quitar" style="position:absolute; top:4px; right:4px; padding:2px 6px;" onclick="fcQuitar('${escapeHtml(a.path)}')">✕</button>` : ''}</div>`).join('') || '<p style="font-size:13px; color:var(--text-muted); grid-column:1/-1;">Todavía no has subido las fotos de hoy.</p>'}
     </div>
   </div>`;
   m.classList.remove('hidden');
@@ -19258,31 +19257,56 @@ async function fcCargarHistorial() {
   const selP = document.getElementById('fcFiltroPeriodo'), selS = document.getElementById('fcFiltroSucursal');
   caja.innerHTML = '<p style="color:var(--text-muted);">Cargando…</p>';
   let d;
-  try { d = await fcApi('historial', { periodo: selP.value, sucursal: selS.value }); }
+  try { d = await fcApi('historial', { quincena: selP.value, sucursal: selS.value }); }
   catch (e) { caja.innerHTML = `<p style="color:var(--danger, #dc2626);">${escapeHtml(e.message)}</p>`; return; }
-  const elegido = selP.value;
-  selP.innerHTML = '<option value="">Todas las quincenas</option>' + d.periodos.map(p => `<option value="${p}"${p === elegido ? ' selected' : ''}>Quincena del ${escapeHtml(fcFechaLarga(p))}</option>`).join('');
-  if (!d.filas.length) { caja.innerHTML = '<p style="color:var(--text-muted);">No hay fotos con estos filtros.</p>'; return; }
+  selP.innerHTML = d.quincenas.map(p => `<option value="${p}"${p === d.quincena ? ' selected' : ''}>Quincena del ${escapeHtml(fcFechaLarga(p))}</option>`).join('');
   const COLOR = { enviado: '#d97706', aprobado: '#16a34a', rechazado: '#dc2626' };
   const NOMBRE = { enviado: 'Por revisar', aprobado: 'Aprobado', rechazado: 'Rechazado' };
-  caja.innerHTML = d.filas.map(f => `<div style="border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:12px;">
+  const conFotos = f => (f.archivos || []).length > 0;
+  // Un bloque por persona: primero lo que falta y abajo sus fotos día por día. Quien no ha subido nada también sale.
+  const personas = new Map();
+  d.equipo.forEach(e => { if (!selS.value || e.sucursal === selS.value) personas.set(String(e.id), { nombre: e.nombre, sucursal: e.sucursal, filas: [] }); });
+  d.filas.forEach(f => {
+    const k = String(f.empleado_id);
+    if (!personas.has(k)) personas.set(k, { nombre: f.empleado, sucursal: null, filas: [] });
+    personas.get(k).filas.push(f);
+  });
+  const corto = x => new Date(`${x}T12:00:00`).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric' });
+  const lista = [...personas.values()].filter(p => p.filas.length || d.dias.length);
+  if (!lista.length) { caja.innerHTML = '<p style="color:var(--text-muted);">No hay fotos con estos filtros.</p>'; return; }
+  caja.innerHTML = lista.map(p => {
+    const subidos = new Set(p.filas.filter(conFotos).map(f => f.periodo));
+    const cumplidos = d.dias.filter(x => subidos.has(x)).length;
+    const faltan = d.dias.filter(x => !subidos.has(x) && x !== d.hoy);
+    const faltaHoy = d.dias.includes(d.hoy) && !subidos.has(d.hoy);
+    const porRevisar = p.filas.filter(f => f.estado === 'enviado' && conFotos(f)).map(f => f.id);
+    const sucs = [...new Set(p.filas.map(f => d.sucursales[f.sucursal] || f.sucursal))].join(', ') || d.sucursales[p.sucursal] || '';
+    return `<div style="border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:12px;">
     <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center;">
-      <div><b>${escapeHtml(f.empleado)}</b> · ${escapeHtml(d.sucursales[f.sucursal] || f.sucursal)} · quincena del ${escapeHtml(fcFechaLarga(f.periodo))}
-        <div style="font-size:12px; color:var(--text-muted);">${(f.archivos || []).length} fotos · última ${escapeHtml(new Date(f.actualizado_at).toLocaleString('es-MX'))}${f.revisado_por ? ` · revisó ${escapeHtml(f.revisado_por)}` : ''}${f.nota ? ` · ${escapeHtml(f.nota)}` : ''}</div></div>
-      <div style="display:flex; gap:6px; align-items:center;">
-        <span style="font-size:12px; font-weight:700; color:${COLOR[f.estado]};">${NOMBRE[f.estado]}</span>
-        ${f.estado !== 'aprobado' ? `<button class="btn small primary" onclick="fcRevisar(${f.id}, 'aprobado')">Aprobar</button>` : ''}
-        ${f.estado !== 'rechazado' ? `<button class="btn small" onclick="fcRevisar(${f.id}, 'rechazado')">Rechazar</button>` : ''}
-      </div>
+      <div><b>${escapeHtml(p.nombre)}</b>${sucs ? ' · ' + escapeHtml(sucs) : ''}${d.dias.length ? ` · subió fotos <b>${cumplidos} de ${d.dias.length}</b> ${d.dias.length === 1 ? 'día' : 'días'}` : ''}
+        ${faltaHoy ? '<div style="font-size:12.5px; color:#d97706; font-weight:600;">Hoy todavía no las sube.</div>' : ''}
+        ${faltan.length ? `<div style="font-size:12.5px; color:#dc2626;">Sin fotos: ${faltan.map(x => escapeHtml(corto(x))).join(' · ')}</div>` : ''}</div>
+      ${porRevisar.length > 1 ? `<button class="btn small primary" onclick="fcRevisar([${porRevisar.join(',')}], 'aprobado')">Aprobar los ${porRevisar.length} por revisar</button>` : ''}
     </div>
-    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">${(f.archivos || []).map(a => `<a href="${escapeHtml(a.url || '#')}" target="_blank" rel="noopener"><img src="${escapeHtml(a.url || '')}" alt="Foto de ${escapeHtml(f.empleado)}" loading="lazy" style="width:96px; height:96px; object-fit:cover; border-radius:8px; border:1px solid var(--border);"></a>`).join('')}</div>
-  </div>`).join('');
+    ${p.filas.map(f => `<div style="border-top:1px solid var(--border); margin-top:10px; padding-top:10px;">
+      <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center;">
+        <div style="font-size:13.5px;"><b>${f.periodo < d.inicio_diario ? 'Quincena del ' : ''}${escapeHtml(fcFechaLarga(f.periodo))}</b> · ${escapeHtml(d.sucursales[f.sucursal] || f.sucursal)}
+          <div style="font-size:12px; color:var(--text-muted);">${(f.archivos || []).length} fotos · última ${escapeHtml(new Date(f.actualizado_at).toLocaleString('es-MX'))}${f.revisado_por ? ` · revisó ${escapeHtml(f.revisado_por)}` : ''}${f.nota ? ` · ${escapeHtml(f.nota)}` : ''}</div></div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span style="font-size:12px; font-weight:700; color:${COLOR[f.estado]};">${NOMBRE[f.estado]}</span>
+          ${f.estado !== 'aprobado' ? `<button class="btn small primary" onclick="fcRevisar(${f.id}, 'aprobado')">Aprobar</button>` : ''}
+          ${f.estado !== 'rechazado' ? `<button class="btn small" onclick="fcRevisar(${f.id}, 'rechazado')">Rechazar</button>` : ''}
+        </div>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">${(f.archivos || []).map(a => `<a href="${escapeHtml(a.url || '#')}" target="_blank" rel="noopener"><img src="${escapeHtml(a.url || '')}" alt="Foto de ${escapeHtml(f.empleado)}" loading="lazy" style="width:96px; height:96px; object-fit:cover; border-radius:8px; border:1px solid var(--border);"></a>`).join('')}</div>
+    </div>`).join('')}
+  </div>`; }).join('');
 }
 
 async function fcRevisar(id, estado) {
   const nota = estado === 'rechazado' ? prompt('¿Por qué se rechaza? (lo verá quien revise el historial)') : '';
   if (nota === null) return;
-  try { await fcApi('revisar', { id, estado, nota }); fcCargarHistorial(); } catch (e) { alert(e.message); }
+  try { await fcApi('revisar', { ids: [].concat(id), estado, nota }); fcCargarHistorial(); } catch (e) { alert(e.message); }
 }
 
 function cargarDatosPanel() {
